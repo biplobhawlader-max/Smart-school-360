@@ -1,0 +1,324 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    background-color: #fff6ee;
+  }
+
+  html.dark {
+    background-color: #120c08;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #fff6ee;
+    background-image:
+      radial-gradient(ellipse 68% 58% at 8% 6%, rgba(249, 115, 22, 0.22) 0%, transparent 62%),
+      radial-gradient(ellipse 58% 52% at 92% 10%, rgba(245, 158, 11, 0.20) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 50% at 75% 88%, rgba(251, 146, 60, 0.18) 0%, transparent 62%),
+      radial-gradient(ellipse 54% 48% at 15% 85%, rgba(234, 88, 12, 0.12) 0%, transparent 60%),
+      linear-gradient(155deg, #fffaf5 0%, #fff2e6 48%, #ffefe0 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  .dark body {
+    background-color: #120c08;
+    background-image:
+      radial-gradient(ellipse 66% 56% at 10% 8%, rgba(234, 88, 12, 0.28) 0%, transparent 60%),
+      radial-gradient(ellipse 56% 50% at 90% 12%, rgba(217, 119, 6, 0.24) 0%, transparent 58%),
+      radial-gradient(ellipse 58% 48% at 76% 88%, rgba(194, 65, 12, 0.18) 0%, transparent 60%),
+      radial-gradient(ellipse 50% 45% at 18% 84%, rgba(249, 115, 22, 0.16) 0%, transparent 58%),
+      linear-gradient(155deg, #0f0a07 0%, #1a110b 52%, #130c08 100%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* 3D Sculpted Frosted Surface — automatically elevates all module cards & panels */
+.glass-panel {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.90) 0%,
+    rgba(255, 248, 242, 0.78) 100%
+  );
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(251, 146, 60, 0.24);
+  box-shadow:
+    0 14px 32px -10px rgba(154, 52, 18, 0.15),
+    0 4px 10px -2px rgba(28, 25, 23, 0.06),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -3px 0 0 rgba(234, 88, 12, 0.11);
+}
+
+.dark .glass-panel {
+  background: linear-gradient(
+    155deg,
+    rgba(36, 26, 20, 0.78) 0%,
+    rgba(22, 16, 12, 0.68) 100%
+  );
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(251, 146, 60, 0.18);
+  box-shadow:
+    0 16px 36px -10px rgba(0, 0, 0, 0.68),
+    0 4px 12px -2px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 0 rgba(255, 237, 213, 0.14),
+    inset 0 -3px 0 0 rgba(0, 0, 0, 0.48);
+}
+
+/* 3D Sculpted Sidebar Rail */
+.glass-sidebar {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 252, 248, 0.88) 0%,
+    rgba(255, 244, 234, 0.76) 100%
+  );
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-right: 1px solid rgba(251, 146, 60, 0.22);
+  box-shadow:
+    8px 0 30px -10px rgba(154, 52, 18, 0.12),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.75);
+}
+
+.dark .glass-sidebar {
+  background: linear-gradient(
+    180deg,
+    rgba(26, 18, 13, 0.86) 0%,
+    rgba(17, 11, 8, 0.78) 100%
+  );
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border-right: 1px solid rgba(251, 146, 60, 0.14);
+  box-shadow:
+    8px 0 34px -8px rgba(0, 0, 0, 0.65),
+    inset -1px 0 0 0 rgba(255, 237, 213, 0.08);
+}
+
+/* 3D Sticky Top Header */
+.glass-header {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 252, 248, 0.82) 0%,
+    rgba(255, 246, 237, 0.74) 100%
+  );
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(251, 146, 60, 0.2);
+  box-shadow:
+    0 8px 24px -10px rgba(154, 52, 18, 0.11),
+    inset 0 -2px 0 0 rgba(234, 88, 12, 0.07);
+}
+
+.dark .glass-header {
+  background: linear-gradient(
+    90deg,
+    rgba(24, 17, 13, 0.82) 0%,
+    rgba(18, 12, 9, 0.76) 100%
+  );
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border-bottom: 1px solid rgba(251, 146, 60, 0.14);
+  box-shadow:
+    0 10px 28px -8px rgba(0, 0, 0, 0.58),
+    inset 0 -2px 0 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Elevated 3D Frosted Overlays (Drawers, Toasts, Modals) */
+.glass-elevated {
+  background: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(255, 247, 240, 0.88) 100%
+  );
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  border: 1px solid rgba(251, 146, 60, 0.28);
+  box-shadow:
+    0 24px 54px -12px rgba(124, 45, 18, 0.22),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -3px 0 0 rgba(234, 88, 12, 0.12);
+}
+
+.dark .glass-elevated {
+  background: linear-gradient(
+    155deg,
+    rgba(38, 27, 20, 0.92) 0%,
+    rgba(22, 15, 11, 0.88) 100%
+  );
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(251, 146, 60, 0.2);
+  box-shadow:
+    0 26px 60px -12px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 0 rgba(255, 237, 213, 0.16),
+    inset 0 -3px 0 0 rgba(0, 0, 0, 0.52);
+}
+
+/* 3D Tactile Frosted Controls (Inputs, Selects, Icon Buttons) */
+.glass-control {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 246, 238, 0.76) 100%);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid rgba(251, 146, 60, 0.24);
+  box-shadow:
+    0 2px 5px -1px rgba(154, 52, 18, 0.08),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    inset 0 -2px 0 0 rgba(234, 88, 12, 0.09);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.glass-control:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 243, 232, 0.88) 100%);
+}
+
+.glass-control:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 2px rgba(154, 52, 18, 0.08),
+    inset 0 1px 2px rgba(154, 52, 18, 0.12);
+}
+
+.dark .glass-control {
+  background: linear-gradient(180deg, rgba(46, 33, 25, 0.72) 0%, rgba(30, 21, 16, 0.66) 100%);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1px solid rgba(251, 146, 60, 0.18);
+  box-shadow:
+    0 3px 8px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 0 rgba(255, 237, 213, 0.12),
+    inset 0 -2px 0 0 rgba(0, 0, 0, 0.45);
+}
+
+.dark .glass-control:hover {
+  background: linear-gradient(180deg, rgba(58, 42, 31, 0.82) 0%, rgba(38, 27, 20, 0.76) 100%);
+}
+
+/* Signature Tactile 3D Orange Primary Button & Active Surface */
+.btn-3d-orange {
+  background: linear-gradient(180deg, #fb923c 0%, #f97316 42%, #ea580c 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 237, 213, 0.32);
+  box-shadow:
+    0 3px 0 0 #c2410c,
+    0 10px 22px -6px rgba(234, 88, 12, 0.44),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.45);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, filter 140ms ease;
+}
+
+.btn-3d-orange:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 0 0 #c2410c,
+    0 14px 26px -6px rgba(234, 88, 12, 0.52),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.55);
+}
+
+.btn-3d-orange:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 0 #9a3412,
+    0 4px 10px -3px rgba(234, 88, 12, 0.38),
+    inset 0 1px 2px rgba(124, 45, 18, 0.32);
+}
+
+/* 3D Sculpted Orange Icon Tile */
+.icon-3d-orange {
+  background: linear-gradient(145deg, #fb923c 0%, #f97316 52%, #ea580c 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 237, 213, 0.45);
+  box-shadow:
+    0 3px 0 0 #c2410c,
+    0 8px 16px -4px rgba(234, 88, 12, 0.38),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.48);
+}
+
+.dark .icon-3d-orange {
+  border-color: rgba(255, 237, 213, 0.22);
+  box-shadow:
+    0 3px 0 0 #9a3412,
+    0 10px 20px -4px rgba(234, 88, 12, 0.42),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.32);
+}
+
+/* Frosted table headers and row highlights inside glass panels */
+.glass-panel table thead {
+  background: rgba(255, 247, 237, 0.62);
+}
+
+.dark .glass-panel table thead {
+  background: rgba(24, 17, 13, 0.58);
+}
+
+.glass-panel table tbody tr:hover {
+  background: rgba(255, 237, 213, 0.42);
+}
+
+.dark .glass-panel table tbody tr:hover {
+  background: rgba(251, 146, 60, 0.06);
+}
+
+/* Custom sleek warm scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(234, 88, 12, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(234, 88, 12, 0.52);
+}
+
+/* Print / PDF Export Styling for Marksheets, ID Cards, Receipts & Custom Reports */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  html, body {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-surface,
+  .glass-panel,
+  .glass-elevated {
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

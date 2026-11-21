@@ -1,0 +1,705 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  Bell,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  FileBarChart2,
+  GraduationCap,
+  Info,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Settings,
+  Sparkles,
+  Sun,
+  UserCheck,
+  Users,
+  Wallet,
+  X,
+  XCircle,
+  BellRing,
+  Library,
+  Database,
+} from 'lucide-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoginScreen } from './components/LoginScreen';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { SchoolProvider, useSchool } from './context/SchoolContext';
+import { NAV_LABELS, t } from './i18n';
+import { formatBDDate, ROLE_LABELS, ROLE_PERMISSIONS } from './lib/utils';
+import { AcademicsModule } from './modules/AcademicsModule';
+import { AiAssistantModule } from './modules/AiAssistantModule';
+import { AttendanceModule } from './modules/AttendanceModule';
+import { DashboardView } from './modules/DashboardView';
+import { ExamsModule } from './modules/ExamsModule';
+import { FinanceModule } from './modules/FinanceModule';
+import { LmsModule } from './modules/LmsModule';
+import { NoticesModule } from './modules/NoticesModule';
+import { OperationsModule } from './modules/OperationsModule';
+import { ReportGeneratorModule } from './modules/ReportGeneratorModule';
+import { SettingsModule } from './modules/SettingsModule';
+import { StaffHrModule } from './modules/StaffHrModule';
+import { StudentsModule } from './modules/StudentsModule';
+import { ModuleKey, UserRole } from './types';
+
+const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
+  dashboard: LayoutDashboard,
+  students: Users,
+  staff: UserCheck,
+  attendance: ClipboardCheck,
+  academics: CalendarDays,
+  exams: Award,
+  finance: Wallet,
+  lms: BookOpen,
+  notices: Bell,
+  reports: FileBarChart2,
+  operations: Library,
+  ai: Sparkles,
+  settings: Settings,
+};
+
+const ALL_ROLES: UserRole[] = [
+  'super_admin',
+  'principal',
+  'vice_principal',
+  'admin',
+  'teacher',
+  'accountant',
+  'librarian',
+  'student',
+  'parent',
+  'hr_manager',
+  'transport_manager',
+];
+
+const AmbientGlassBackdrop: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="no-print pointer-events-none fixed inset-0 overflow-hidden -z-10"
+  >
+    <div className="absolute -top-32 -left-24 w-[460px] h-[460px] rounded-full bg-orange-400/24 dark:bg-orange-600/22 blur-3xl" />
+    <div className="absolute top-1/4 -right-28 w-[420px] h-[420px] rounded-full bg-amber-400/22 dark:bg-amber-600/18 blur-3xl" />
+    <div className="absolute -bottom-32 left-1/3 w-[500px] h-[420px] rounded-full bg-orange-300/22 dark:bg-orange-700/16 blur-3xl" />
+  </div>
+);
+
+const WorkspaceShell: React.FC = () => {
+  const {
+    firebaseUser,
+    profile,
+    authReady,
+    effectiveRole,
+    previewRole,
+    setPreviewRole,
+    canSwitchRole,
+    language,
+    setLanguage,
+    darkMode,
+    toggleDarkMode,
+    data,
+    toasts,
+    dismissToast,
+    signOut,
+    seedDemoSchool,
+    seeding,
+    pushPermission,
+    requestPushPermission,
+  } = useSchool();
+
+  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [readNoticeIds, setReadNoticeIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('ss360_read_notices');
+      return saved ? (JSON.parse(saved) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const allowedModules = useMemo(
+    () => ROLE_PERMISSIONS[effectiveRole] || ['dashboard'],
+    [effectiveRole]
+  );
+
+  useEffect(() => {
+    if (!allowedModules.includes(activeModule)) {
+      setActiveModule('dashboard');
+    }
+  }, [allowedModules, activeModule]);
+
+  const sortedNotices = useMemo(() => {
+    return [...data.notices].sort((a, b) =>
+      (b.date || '').localeCompare(a.date || '')
+    );
+  }, [data.notices]);
+
+  const unreadCount = useMemo(() => {
+    return sortedNotices.filter((n) => !readNoticeIds.includes(n.id)).length;
+  }, [sortedNotices, readNoticeIds]);
+
+  const markAllNoticesRead = () => {
+    const ids = sortedNotices.map((n) => n.id);
+    setReadNoticeIds(ids);
+    try {
+      localStorage.setItem('ss360_read_notices', JSON.stringify(ids));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <div className="relative min-h-screen flex flex-col items-center justify-center p-6">
+        <AmbientGlassBackdrop />
+        <div className="glass-panel rounded-3xl px-10 py-8 flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl icon-3d-orange flex items-center justify-center mb-4">
+            <GraduationCap className="w-7 h-7" />
+          </div>
+          <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">Smart School 360</h1>
+          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
+            {seeding ? t(language, 'seedingData') : t(language, 'loadingData')}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!firebaseUser) {
+    return <LoginScreen />;
+  }
+
+  const handleNavigate = (mod: ModuleKey) => {
+    if (allowedModules.includes(mod)) {
+      setActiveModule(mod);
+      setMobileMenuOpen(false);
+    }
+  };
+
+  const renderActiveModule = () => {
+    switch (activeModule) {
+      case 'dashboard':
+        return <DashboardView onNavigate={handleNavigate} />;
+      case 'students':
+        return <StudentsModule />;
+      case 'staff':
+        return <StaffHrModule />;
+      case 'attendance':
+        return <AttendanceModule />;
+      case 'academics':
+        return <AcademicsModule onOpenAi={() => handleNavigate('ai')} />;
+      case 'exams':
+        return <ExamsModule />;
+      case 'finance':
+        return <FinanceModule />;
+      case 'lms':
+        return <LmsModule />;
+      case 'notices':
+        return <NoticesModule />;
+      case 'reports':
+        return <ReportGeneratorModule />;
+      case 'operations':
+        return <OperationsModule />;
+      case 'ai':
+        return <AiAssistantModule />;
+      case 'settings':
+        return <SettingsModule />;
+      default:
+        return <DashboardView onNavigate={handleNavigate} />;
+    }
+  };
+
+  const schoolDisplayName =
+    language === 'bn'
+      ? data.school?.nameBn || data.school?.nameEn || 'Smart School 360'
+      : data.school?.nameEn || data.school?.nameBn || 'Smart School 360';
+
+  const SidebarContent = (
+    <div className="flex flex-col h-full glass-sidebar">
+      {/* Brand Header */}
+      <div className="h-16 flex items-center justify-between px-4 border-b border-white/60 dark:border-white/10 shrink-0">
+        <button
+          type="button"
+          onClick={() => handleNavigate('dashboard')}
+          className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+        >
+          <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center shrink-0">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+          {!sidebarCollapsed && (
+            <div className="min-w-0">
+              <div className="font-display text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                Smart School 360
+              </div>
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                {schoolDisplayName}
+              </div>
+            </div>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/10"
+          aria-label="Close navigation"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Navigation List */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        {allowedModules.map((mod) => {
+          const Icon = MODULE_ICONS[mod];
+          const isActive = activeModule === mod;
+          return (
+            <button
+              key={mod}
+              type="button"
+              onClick={() => handleNavigate(mod)}
+              title={sidebarCollapsed ? NAV_LABELS[mod][language] : undefined}
+              className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                isActive
+                  ? 'btn-3d-orange font-semibold'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
+              } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+            >
+              <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'}`} />
+              {!sidebarCollapsed && (
+                <span className="truncate">{NAV_LABELS[mod][language]}</span>
+              )}
+              {!sidebarCollapsed && mod === 'notices' && unreadCount > 0 && (
+                <span
+                  className={`ml-auto text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                    isActive
+                      ? 'bg-white/25 text-white'
+                      : 'bg-orange-500/15 dark:bg-orange-400/20 text-orange-800 dark:text-orange-200'
+                  }`}
+                >
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Sidebar Footer */}
+      <div className="p-3 border-t border-white/60 dark:border-white/10 shrink-0 space-y-2">
+        {!data.school && !data.loading && canSwitchRole && !sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={() => void seedDemoSchool()}
+            disabled={seeding}
+            className="w-full flex items-center justify-center gap-2 rounded-xl glass-control text-orange-700 dark:text-orange-300 px-3 py-2 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>{seeding ? t(language, 'seedingData') : t(language, 'seedDemoData')}</span>
+          </button>
+        )}
+
+        <div className={`flex items-center ${sidebarCollapsed ? 'justify-center' : 'justify-between'} px-1`}>
+          {!sidebarCollapsed && (
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {ROLE_LABELS[effectiveRole][language]}
+              </div>
+              <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                {data.school?.eiin
+                  ? data.school.eiin.toUpperCase().startsWith('EIIN')
+                    ? data.school.eiin
+                    : `EIIN-${data.school.eiin}`
+                  : 'EIIN-197116'}
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg glass-control text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="relative min-h-screen flex text-slate-900 dark:text-slate-100 transition-colors">
+      <AmbientGlassBackdrop />
+
+      {/* Desktop Sidebar */}
+      <aside
+        className={`no-print hidden lg:block shrink-0 transition-all duration-200 sticky top-0 h-screen z-20 ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-64'
+        }`}
+      >
+        {SidebarContent}
+      </aside>
+
+      {/* Mobile Sidebar Overlay */}
+      {mobileMenuOpen && (
+        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-72 max-w-[85vw] h-full z-10">{SidebarContent}</div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Frosted Glass Top Bar */}
+        <header className="no-print sticky top-0 z-30 h-16 glass-header px-4 lg:px-6 flex items-center justify-between gap-3">
+          {/* Left: Mobile Trigger & Breadcrumb */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 rounded-lg glass-control text-slate-700 dark:text-slate-200"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <Building2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 hidden sm:block" />
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400 hidden sm:inline truncate max-w-[190px]">
+                {schoolDisplayName}
+              </span>
+              <span className="text-slate-400 dark:text-slate-600 hidden sm:inline">/</span>
+              <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
+                {NAV_LABELS[activeModule][language]}
+              </h1>
+            </div>
+          </div>
+
+          {/* Right: Frosted Controls */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Role Preview Switcher (Admins/Principal) */}
+            {canSwitchRole && (
+              <div className="hidden md:flex items-center gap-1.5">
+                <label htmlFor="role-preview-select" className="sr-only">
+                  {t(language, 'rolePreview')}
+                </label>
+                <select
+                  id="role-preview-select"
+                  value={previewRole || effectiveRole}
+                  onChange={(e) => {
+                    const selected = e.target.value as UserRole;
+                    setPreviewRole(selected);
+                  }}
+                  className="rounded-xl glass-control px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-orange-500/60 cursor-pointer"
+                >
+                  {ALL_ROLES.map((role) => (
+                    <option key={role} value={role} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                      {ROLE_LABELS[role][language]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* PWA Install Button */}
+            <PWAInstallButton lang={language} compact />
+
+            {/* Language Toggle */}
+            <div className="inline-flex items-center rounded-xl glass-control p-0.5">
+              <button
+                type="button"
+                onClick={() => setLanguage('bn')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  language === 'bn'
+                    ? 'btn-3d-orange'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                বাংলা
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage('en')}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  language === 'en'
+                    ? 'btn-3d-orange'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            {/* Dark/Light Toggle */}
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className="p-2 rounded-xl glass-control text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {/* Real-Time Notification Bell */}
+            <button
+              type="button"
+              onClick={() => setNotifDrawerOpen(true)}
+              className="relative p-2 rounded-xl glass-control text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              aria-label={t(language, 'notifications')}
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {/* Profile & Sign Out */}
+            <div className="flex items-center gap-2 pl-2 border-l border-white/60 dark:border-white/10">
+              {firebaseUser.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt={profile?.displayName || 'User'}
+                  className="w-8 h-8 rounded-full object-cover ring-2 ring-white/80 dark:ring-white/15 shadow-xs"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full icon-3d-orange text-xs font-bold flex items-center justify-center">
+                  {(profile?.displayName || firebaseUser.email || 'U').slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title={t(language, 'signOut')}
+                className="p-2 rounded-xl glass-control text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile Role Switcher Bar (for Admin/Principal on narrow screens) */}
+        {canSwitchRole && (
+          <div className="no-print md:hidden px-4 py-2 glass-header flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              {t(language, 'rolePreview')}:
+            </span>
+            <select
+              value={previewRole || effectiveRole}
+              onChange={(e) => setPreviewRole(e.target.value as UserRole)}
+              className="rounded-lg glass-control px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-100"
+            >
+              {ALL_ROLES.map((role) => (
+                <option key={role} value={role} className="bg-white dark:bg-slate-900">
+                  {ROLE_LABELS[role][language]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Active Module Content */}
+        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+          {renderActiveModule()}
+        </main>
+      </div>
+
+      {/* Real-Time Notification Center Slide-Over Glass Drawer */}
+      {notifDrawerOpen && (
+        <div className="no-print fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
+            onClick={() => setNotifDrawerOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md glass-elevated h-full flex flex-col">
+            <div className="p-4 border-b border-white/60 dark:border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {t(language, 'notifications')}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={markAllNoticesRead}
+                    className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                  >
+                    {t(language, 'markAllRead')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotifDrawerOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {pushPermission === 'default' && (
+              <div className="p-3.5 bg-orange-500/10 dark:bg-orange-500/15 border-b border-white/50 dark:border-white/10 flex items-center justify-between gap-3">
+                <p className="text-xs text-orange-950 dark:text-orange-100">
+                  {language === 'bn'
+                    ? 'তাৎক্ষণিক নোটিশ ও উপস্থিতি অ্যালার্ট পেতে ব্রাউজার নোটিফিকেশন চালু করুন।'
+                    : 'Enable browser alerts for instant notices and attendance updates.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void requestPushPermission()}
+                  className="shrink-0 rounded-lg btn-3d-orange px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  {t(language, 'enablePush')}
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-200/50 dark:divide-white/10">
+              {sortedNotices.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-600 dark:text-slate-400">
+                  {t(language, 'noData')}
+                </div>
+              ) : (
+                sortedNotices.map((notice) => {
+                  const isUnread = !readNoticeIds.includes(notice.id);
+                  return (
+                    <div
+                      key={notice.id}
+                      onClick={() => {
+                        if (isUnread) {
+                          const next = [...readNoticeIds, notice.id];
+                          setReadNoticeIds(next);
+                          try {
+                            localStorage.setItem('ss360_read_notices', JSON.stringify(next));
+                          } catch {
+                            // ignore
+                          }
+                        }
+                      }}
+                      className={`p-4 cursor-pointer transition-colors hover:bg-orange-50/50 dark:hover:bg-orange-500/5 ${
+                        isUnread ? 'bg-orange-500/8 dark:bg-orange-400/10' : ''
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-semibold text-orange-700 dark:text-orange-400">
+                          {notice.category}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          {formatBDDate(notice.date, language)}
+                        </span>
+                      </div>
+                      <h3 className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
+                        {notice.title}
+                      </h3>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-3">
+                        {notice.content}
+                      </p>
+                      <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        {notice.authorName}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {allowedModules.includes('notices') && (
+              <div className="p-3.5 border-t border-white/60 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifDrawerOpen(false);
+                    handleNavigate('notices');
+                  }}
+                  className="w-full rounded-xl btn-3d-orange py-2.5 text-xs font-semibold cursor-pointer"
+                >
+                  {language === 'bn' ? 'সকল নোটিশ ও বার্তা দেখুন' : 'Open Full Notices & Messaging'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Real-Time Frosted Toast Stack */}
+      {toasts.length > 0 && (
+        <div className="no-print fixed top-20 right-4 z-50 flex flex-col gap-2.5 w-80 max-w-[calc(100vw-2rem)]">
+          {toasts.map((toast) => {
+            const Icon =
+              toast.type === 'success'
+                ? CheckCircle2
+                : toast.type === 'warning'
+                ? AlertTriangle
+                : toast.type === 'error'
+                ? XCircle
+                : Info;
+            const iconColor =
+              toast.type === 'success'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : toast.type === 'warning'
+                ? 'text-amber-600 dark:text-amber-400'
+                : toast.type === 'error'
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-blue-600 dark:text-blue-400';
+
+            return (
+              <div
+                key={toast.id}
+                role="alert"
+                className="rounded-2xl glass-elevated p-3.5 flex items-start gap-3"
+              >
+                <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${iconColor}`} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {toast.title}
+                  </div>
+                  {toast.message && (
+                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                      {toast.message}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(toast.id)}
+                  className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Offline / Pending Sync Indicator */}
+      <OfflineIndicator lang={language} hasPendingWrites={data.hasPendingWrites} />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <SchoolProvider>
+        <WorkspaceShell />
+      </SchoolProvider>
+    </ErrorBoundary>
+  );
+}

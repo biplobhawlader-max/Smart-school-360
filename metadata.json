@@ -1,0 +1,8 @@
+{
+  "name": "Dreamer's School & College",
+  "description": "Holistic AI-powered Bangladeshi School Management Ecosystem with Cloud Firestore real-time sync, offline PWA support, role-based portals, NCTB grading, BDT finance, and custom report generation.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
