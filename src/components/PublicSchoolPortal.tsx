@@ -50,6 +50,7 @@ import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
 import { PublicPortalNotice, PublicPortalSnapshot, PublicVerificationDoc } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { TvBroadcastClock } from './TvBroadcastClock';
 
 export type PublicPortalSection = 'home' | 'notices' | 'admissions' | 'verify';
 
@@ -585,24 +586,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-5">
-            <div className="text-right">
-              <div className="font-mono text-2xl lg:text-4xl font-bold tabular-nums text-orange-400">
-                {tvClock.toLocaleTimeString(language === 'bn' ? 'bn-BD' : 'en-US', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                })}
-              </div>
-              <div className="text-xs text-slate-400 mt-0.5">
-                {tvClock.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-GB', {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <TvBroadcastClock now={tvClock} language={language} variant="dark" />
 
             <button
               type="button"

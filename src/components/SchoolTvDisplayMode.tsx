@@ -20,8 +20,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { DEFAULT_SCHOOL_EIIN, DEFAULT_SCHOOL_NAME_BN, DEFAULT_SCHOOL_NAME_EN } from '../lib/firebase';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, formatBDDate, formatNumber, getTodayISO, toBnDigits } from '../lib/utils';
+import { TvBroadcastClock } from './TvBroadcastClock';
 
 type SlideKey = 'notices' | 'exams' | 'admissions' | 'honors';
 
@@ -270,32 +272,13 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
 
   const schoolName =
     language === 'bn'
-      ? data.school?.nameBn || data.school?.nameEn || 'Smart School 360'
-      : data.school?.nameEn || data.school?.nameBn || 'Smart School 360';
+      ? data.school?.nameBn || data.school?.nameEn || DEFAULT_SCHOOL_NAME_BN
+      : data.school?.nameEn || data.school?.nameBn || DEFAULT_SCHOOL_NAME_EN;
   const eiinText = data.school?.eiin
     ? data.school.eiin.toUpperCase().startsWith('EIIN')
       ? data.school.eiin
       : `EIIN-${data.school.eiin}`
-    : 'EIIN-197116';
-
-  const formattedClock = useMemo(() => {
-    const raw = now.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: true,
-    });
-    return language === 'bn' ? toBnDigits(raw) : raw;
-  }, [now, language]);
-
-  const formattedDay = useMemo(() => {
-    return now.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    });
-  }, [now, language]);
+    : DEFAULT_SCHOOL_EIIN;
 
   const admissionPortalUrl =
     typeof window !== 'undefined'
@@ -380,13 +363,12 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-6 shrink-0">
-            <div className="text-right">
-              <div className={`font-mono tabular-nums text-xl lg:text-3xl font-bold tracking-tight ${strongText}`}>
-                {formattedClock}
-              </div>
-              <div className={`text-xs lg:text-sm ${subtleText}`}>{formattedDay}</div>
-            </div>
+          <div className="flex flex-wrap items-center gap-4 shrink-0">
+            <TvBroadcastClock
+              now={now}
+              language={language}
+              variant={isDarkTv ? 'dark' : 'light'}
+            />
 
             <div className="flex items-center gap-1.5">
               <button
