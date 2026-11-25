@@ -97,6 +97,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     schoolId,
     signIn,
     authLoading,
+    authError,
+    clearAuthError,
     language,
     setLanguage,
     darkMode,
@@ -2274,7 +2276,10 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setLoginModalOpen(false)}
+                onClick={() => {
+                  clearAuthError();
+                  setLoginModalOpen(false);
+                }}
                 aria-label="Close sign in dialog"
                 className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -2287,6 +2292,15 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                 ? 'অধ্যক্ষ, শিক্ষক, হিসাবরক্ষক, লাইব্রেরিয়ান, শিক্ষার্থী এবং অভিভাবক—সবার জন্য একক Google সাইন-ইন। আপনার নিবন্ধিত রোল অনুযায়ী ড্যাশবোর্ড চালু হবে।'
                 : 'Unified Google Sign-In for Principal, Teachers, Accountants, Librarians, Students, and Parents. Your assigned role workspace opens automatically.'}
             </p>
+
+            {authError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs leading-relaxed text-rose-800 dark:text-rose-200"
+              >
+                {authError}
+              </div>
+            )}
 
             <button
               type="button"

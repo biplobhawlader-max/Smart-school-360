@@ -85,6 +85,8 @@ interface SchoolContextValue {
   currentMember: SchoolMember | null;
   authReady: boolean;
   authLoading: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   effectiveRole: UserRole;
   actualRole: UserRole;
   isSuperAdmin: boolean;
@@ -246,6 +248,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [currentMember, setCurrentMember] = useState<SchoolMember | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [previewRole, setPreviewRole] = useState<UserRole | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [data, setData] = useState<SchoolDataState>(initialData);
@@ -668,14 +671,52 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [authReady, firebaseUser, profile, isBootstrap, pushToast]);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const signIn = useCallback(async () => {
     setAuthLoading(true);
+    setAuthError(null);
     try {
       await signInWithGoogle();
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const currentHost =
+        typeof window !== 'undefined' ? window.location.hostname : '';
+
+      let friendlyMsg = rawMsg;
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+        friendlyMsg =
+          language === 'bn'
+            ? `এই ডোমেইনটি (${currentHost}) Firebase Authentication-এ অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ "${currentHost}" যুক্ত করুন।`
+            : `Domain "${currentHost}" is not authorized in Firebase Auth. Add "${currentHost}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+      } else if (code === 'auth/popup-blocked' || rawMsg.includes('popup-blocked')) {
+        friendlyMsg =
+          language === 'bn'
+            ? 'ব্রাউজার সাইন-ইন পপআপ ব্লক করেছে। অনুগ্রহ করে এই সাইটের জন্য Pop-up allow করে আবার চেষ্টা করুন।'
+            : 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        friendlyMsg =
+          language === 'bn'
+            ? 'সাইন-ইন পপআপটি সম্পন্ন হওয়ার আগেই বন্ধ করা হয়েছে। আবার চেষ্টা করুন।'
+            : 'The sign-in popup was closed before completing. Please try again.';
+      } else if (code === 'auth/network-request-failed') {
+        friendlyMsg =
+          language === 'bn'
+            ? 'নেটওয়ার্ক সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'
+            : 'Network error during sign-in. Check your internet connection and try again.';
+      }
+
+      setAuthError(friendlyMsg);
       pushToast({
         title: language === 'bn' ? 'সাইন ইন ব্যর্থ হয়েছে' : 'Sign-in failed',
-        message: err instanceof Error ? err.message : String(err),
+        message: friendlyMsg,
         type: 'error',
       });
     } finally {
@@ -1263,6 +1304,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         currentMember,
         authReady,
         authLoading,
+        authError,
+        clearAuthError,
         effectiveRole,
         actualRole,
         isSuperAdmin,

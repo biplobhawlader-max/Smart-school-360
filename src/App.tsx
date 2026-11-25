@@ -334,28 +334,84 @@ const WorkspaceShell: React.FC = () => {
     );
   }
 
+  const toastStack = toasts.length > 0 ? (
+    <div className="no-print fixed top-20 right-4 z-[60] flex flex-col gap-2.5 w-80 max-w-[calc(100vw-2rem)]">
+      {toasts.map((toast) => {
+        const Icon =
+          toast.type === 'success'
+            ? CheckCircle2
+            : toast.type === 'warning'
+            ? AlertTriangle
+            : toast.type === 'error'
+            ? XCircle
+            : Info;
+        const iconColor =
+          toast.type === 'success'
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : toast.type === 'warning'
+            ? 'text-amber-600 dark:text-amber-400'
+            : toast.type === 'error'
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-blue-600 dark:text-blue-400';
+
+        return (
+          <div
+            key={toast.id}
+            role="alert"
+            className="rounded-2xl glass-elevated p-3.5 flex items-start gap-3"
+          >
+            <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${iconColor}`} />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                {toast.title}
+              </div>
+              {toast.message && (
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                  {toast.message}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissToast(toast.id)}
+              className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  ) : null;
+
   if (!firebaseUser) {
     return (
-      <PublicSchoolPortal
-        initialSection={
-          initialVerifyCode
-            ? 'verify'
-            : initialAdmissionsFlag
-            ? 'admissions'
-            : 'home'
-        }
-        initialVerifyCode={initialVerifyCode}
-        autoLaunchTv={initialTvMode}
-      />
+      <>
+        <PublicSchoolPortal
+          initialSection={
+            initialVerifyCode
+              ? 'verify'
+              : initialAdmissionsFlag
+              ? 'admissions'
+              : 'home'
+          }
+          initialVerifyCode={initialVerifyCode}
+          autoLaunchTv={initialTvMode}
+        />
+        {toastStack}
+      </>
     );
   }
 
   if (showPublicPortalPreview) {
     return (
-      <PublicSchoolPortal
-        isPreviewMode
-        onExitPreview={() => setShowPublicPortalPreview(false)}
-      />
+      <>
+        <PublicSchoolPortal
+          isPreviewMode
+          onExitPreview={() => setShowPublicPortalPreview(false)}
+        />
+        {toastStack}
+      </>
     );
   }
 
@@ -955,55 +1011,7 @@ const WorkspaceShell: React.FC = () => {
       )}
 
       {/* Real-Time Frosted Toast Stack */}
-      {toasts.length > 0 && (
-        <div className="no-print fixed top-20 right-4 z-50 flex flex-col gap-2.5 w-80 max-w-[calc(100vw-2rem)]">
-          {toasts.map((toast) => {
-            const Icon =
-              toast.type === 'success'
-                ? CheckCircle2
-                : toast.type === 'warning'
-                ? AlertTriangle
-                : toast.type === 'error'
-                ? XCircle
-                : Info;
-            const iconColor =
-              toast.type === 'success'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : toast.type === 'warning'
-                ? 'text-amber-600 dark:text-amber-400'
-                : toast.type === 'error'
-                ? 'text-rose-600 dark:text-rose-400'
-                : 'text-blue-600 dark:text-blue-400';
-
-            return (
-              <div
-                key={toast.id}
-                role="alert"
-                className="rounded-2xl glass-elevated p-3.5 flex items-start gap-3"
-              >
-                <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${iconColor}`} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    {toast.title}
-                  </div>
-                  {toast.message && (
-                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                      {toast.message}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => dismissToast(toast.id)}
-                  className="text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {toastStack}
 
       {/* Global Quick Search & Command Palette (Ctrl+K) */}
       <CommandPalette
