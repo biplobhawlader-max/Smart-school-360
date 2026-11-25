@@ -161,15 +161,15 @@ export function exportToExcel(filename: string, title: string, headers: string[]
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, ModuleKey[]> = {
-  super_admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  vice_principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  teacher: ['dashboard', 'students', 'attendance', 'academics', 'exams', 'lms', 'notices', 'reports', 'ai'],
+  super_admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  vice_principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  teacher: ['dashboard', 'students', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'lms', 'notices', 'reports', 'ai'],
   accountant: ['dashboard', 'students', 'finance', 'reports', 'notices', 'ai'],
   librarian: ['dashboard', 'students', 'operations', 'reports', 'notices'],
-  student: ['dashboard', 'attendance', 'academics', 'exams', 'lms', 'notices', 'ai'],
-  parent: ['dashboard', 'attendance', 'academics', 'exams', 'finance', 'notices', 'ai'],
+  student: ['dashboard', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'lms', 'notices', 'ai'],
+  parent: ['dashboard', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'notices', 'ai'],
   hr_manager: ['dashboard', 'staff', 'attendance', 'reports', 'notices', 'ai'],
   transport_manager: ['dashboard', 'students', 'operations', 'notices', 'reports'],
 };

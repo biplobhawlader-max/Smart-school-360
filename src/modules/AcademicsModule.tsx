@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookMarked,
   BookOpen,
   CalendarDays,
   CheckCircle2,
@@ -9,9 +10,12 @@ import {
   Sparkles,
   Trash2,
   UserCheck,
+  UserX,
   Wand2,
   X,
 } from 'lucide-react';
+import { StudentDiaryBehaviorPanel } from '../components/StudentDiaryBehaviorPanel';
+import { SubstituteTeacherPanel } from '../components/SubstituteTeacherPanel';
 import { useSchool } from '../context/SchoolContext';
 import { CLASS_BN, CLASSES_LIST, DAYS_BN, DAYS_OF_WEEK, formatNumber, SECTIONS_LIST } from '../lib/utils';
 import { SectionTeacher, StaffMember } from '../types';
@@ -49,7 +53,7 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
     effectiveRole,
   } = useSchool();
 
-  const [tab, setTab] = useState<'teachers' | 'subjects' | 'routine' | 'calendar'>('teachers');
+  const [tab, setTab] = useState<'teachers' | 'substitutions' | 'diary' | 'subjects' | 'routine' | 'calendar'>('teachers');
   const [selectedClass, setSelectedClass] = useState('All');
   const [subModal, setSubModal] = useState(false);
   const [routineModal, setRoutineModal] = useState(false);
@@ -410,9 +414,11 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+          <div className="inline-flex flex-wrap items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80 gap-0.5">
             {[
               { id: 'teachers', label: language === 'bn' ? 'শ্রেণি শিক্ষক' : 'Class Teachers', icon: UserCheck },
+              { id: 'substitutions', label: language === 'bn' ? 'বদলি শিক্ষক' : 'Substitute', icon: UserX },
+              { id: 'diary', label: language === 'bn' ? 'ডায়েরি ও আচরণ' : 'Diary & Conduct', icon: BookMarked },
               { id: 'subjects', label: language === 'bn' ? 'বিষয় ও সিলেবাস' : 'Subjects', icon: BookOpen },
               { id: 'routine', label: language === 'bn' ? 'ক্লাস রুটিন' : 'Routine', icon: Clock },
               { id: 'calendar', label: language === 'bn' ? 'ক্যালেন্ডার' : 'Calendar', icon: CalendarDays },
@@ -445,7 +451,7 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
         </div>
       </div>
 
-      {tab !== 'calendar' && (
+      {tab !== 'calendar' && tab !== 'substitutions' && tab !== 'diary' && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <select
             value={selectedClass}
@@ -719,6 +725,10 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
           )}
         </div>
       )}
+
+      {tab === 'substitutions' && <SubstituteTeacherPanel />}
+
+      {tab === 'diary' && <StudentDiaryBehaviorPanel />}
 
       {tab === 'subjects' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

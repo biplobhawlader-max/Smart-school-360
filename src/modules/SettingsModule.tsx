@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
-import { Cloud, Database, Download, History, Shield, Users } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Cloud, Database, Download, Shield } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { ROLE_LABELS, ROLE_PERMISSIONS } from '../lib/utils';
 import { UserRole } from '../types';
+import { AuditTrailInspector } from '../components/AuditTrailInspector';
+import { OnboardingAndBrandingStudio } from '../components/OnboardingAndBrandingStudio';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { SuperAdminAccessPanel } from '../components/SuperAdminAccessPanel';
 import { UserRoleManagementPanel } from '../components/UserRoleManagementPanel';
 
 export const SettingsModule: React.FC = () => {
@@ -17,6 +20,7 @@ export const SettingsModule: React.FC = () => {
     pushToast,
     schoolId,
     effectiveRole,
+    isSuperAdmin,
   } = useSchool();
 
   const [schoolForm, setSchoolForm] = useState({
@@ -28,6 +32,19 @@ export const SettingsModule: React.FC = () => {
     email: data.school?.email || 'info@dhakaacademy.edu.bd',
     address: data.school?.address || 'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৯',
   });
+
+  useEffect(() => {
+    if (!data.school) return;
+    setSchoolForm({
+      nameBn: data.school.nameBn || '',
+      nameEn: data.school.nameEn || '',
+      eiin: data.school.eiin || '',
+      academicYear: data.school.academicYear || '2026',
+      phone: data.school.phone || '',
+      email: data.school.email || '',
+      address: data.school.address || '',
+    });
+  }, [data.school]);
 
   const canEdit = ['super_admin', 'principal', 'vice_principal', 'admin'].includes(effectiveRole);
 
@@ -99,12 +116,12 @@ export const SettingsModule: React.FC = () => {
             <Download className="w-3.5 h-3.5" />
             {language === 'bn' ? 'ডাটাবেস ব্যাকআপ (JSON)' : 'Backup JSON'}
           </button>
-          {canEdit && (
+          {isSuperAdmin && (
             <button
               type="button"
               disabled={seeding}
               onClick={() => void seedDemoSchool()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold"
+              className="btn-3d-orange inline-flex items-center gap-1.5 rounded-lg disabled:opacity-60 px-3.5 py-2 text-xs font-semibold cursor-pointer"
             >
               <Database className="w-3.5 h-3.5" />
               {seeding ? '...' : language === 'bn' ? 'ডেমো ডাটা রিসেট/রিলোড' : 'Reload Demo Seed'}
@@ -112,6 +129,12 @@ export const SettingsModule: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* 5-Minute Smart Onboarding, Branding Studio, Bulk CSV Import & Year-End Promotion */}
+      <OnboardingAndBrandingStudio canEdit={canEdit} />
+
+      {/* Super Admin Delegated Admin Access Control */}
+      <SuperAdminAccessPanel />
 
       {/* User, Role & Student Access Management */}
       <UserRoleManagementPanel canEdit={canEdit} />
@@ -178,34 +201,8 @@ export const SettingsModule: React.FC = () => {
         </div>
       </div>
 
-      {/* Immutable Activity Audit Log */}
-      <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <History className="w-4 h-4 text-blue-700 dark:text-blue-400" />
-            {language === 'bn' ? 'সিস্টেম অ্যাক্টিভিটি অডিট লগ (অপরিবর্তনীয়)' : 'Immutable Activity Audit Logs'}
-          </h3>
-          <span className="text-xs font-mono text-slate-500 flex items-center gap-1">
-            <Users className="w-3.5 h-3.5" /> {data.auditLogs.length} events
-          </span>
-        </div>
-        <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-          {data.auditLogs.slice(0, 15).map((log) => (
-            <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <span className="font-mono font-bold text-blue-700 dark:text-blue-400">{log.action}</span>
-                <span className="mx-1.5 text-slate-400">·</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200">{log.module}</span>
-                <span className="mx-1.5 text-slate-400">·</span>
-                <span className="text-slate-600 dark:text-slate-400">{log.details}</span>
-              </div>
-              <span className="text-slate-500 whitespace-nowrap">
-                {log.actorName} ({log.actorRole})
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* Enhanced Compliance Audit Trail Inspector */}
+      <AuditTrailInspector />
     </div>
   );
 };

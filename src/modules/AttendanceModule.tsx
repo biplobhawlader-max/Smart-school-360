@@ -3,23 +3,37 @@ import {
   BellRing,
   Camera,
   CheckCheck,
+  Clock,
+  MessageSquareWarning,
   Printer,
   QrCode,
   Radio,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { AttendanceAlertCenter } from '../components/AttendanceAlertCenter';
+import { CampusSecurityPanel } from '../components/CampusSecurityPanel';
 import { QrAttendanceModal } from '../components/QrAttendanceModal';
 import { QrAttendanceScanner } from '../components/QrAttendanceScanner';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
 import { AttendanceRecord } from '../types';
 
+function nowShortTime(): string {
+  return new Date().toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 export const AttendanceModule: React.FC = () => {
   const { data, language, createRecord, updateRecord, logAudit, pushToast, effectiveRole } = useSchool();
-  const [tab, setTab] = useState<'students' | 'staff' | 'qr'>('students');
+  const [tab, setTab] = useState<'students' | 'qr' | 'alerts' | 'security' | 'staff'>('students');
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [selectedClass, setSelectedClass] = useState('All');
   const [qrInput, setQrInput] = useState('');
+  const [qrScanAction, setQrScanAction] = useState<'checkin' | 'checkout'>('checkin');
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -51,31 +65,37 @@ export const AttendanceModule: React.FC = () => {
     className: string,
     section: string,
     status: AttendanceRecord['status'],
-    method: AttendanceRecord['method'] = 'Manual'
+    method: AttendanceRecord['method'] = 'Manual',
+    timeOverride?: { checkInTime?: string; checkOutTime?: string }
   ) => {
     const docId = `att_${selectedDate}_${targetId}`.replace(/[^a-zA-Z0-9_-]/g, '');
     const existing = attendanceMap.get(`${targetType}_${targetId}`);
+    const checkInTime =
+      timeOverride?.checkInTime ??
+      (status === 'Present' || status === 'Late' ? existing?.checkInTime || nowShortTime() : existing?.checkInTime);
 
     try {
       if (existing) {
-        await updateRecord('attendance', existing.id, { status, method });
+        const patch: Record<string, unknown> = { status, method };
+        if (checkInTime) patch.checkInTime = checkInTime;
+        if (timeOverride?.checkOutTime) patch.checkOutTime = timeOverride.checkOutTime;
+        await updateRecord('attendance', existing.id, patch);
       } else {
-        await createRecord(
-          'attendance',
-          {
-            date: selectedDate,
-            targetType,
-            targetId,
-            targetCode,
-            targetName,
-            className,
-            section,
-            status,
-            method,
-            remarks: status === 'Absent' ? 'অভিভাবককে স্বয়ংক্রিয় সতর্কবার্তা পাঠানো হয়েছে' : '',
-          },
-          docId
-        );
+        const payload: Record<string, unknown> = {
+          date: selectedDate,
+          targetType,
+          targetId,
+          targetCode,
+          targetName,
+          className,
+          section,
+          status,
+          method,
+          remarks: status === 'Absent' ? 'অভিভাবককে স্বয়ংক্রিয় সতর্কবার্তা পাঠানো হয়েছে' : '',
+        };
+        if (checkInTime) payload.checkInTime = checkInTime;
+        if (timeOverride?.checkOutTime) payload.checkOutTime = timeOverride.checkOutTime;
+        await createRecord('attendance', payload, docId);
       }
 
       // Automatic real-time absence notification for guardian dashboard
@@ -105,8 +125,19 @@ export const AttendanceModule: React.FC = () => {
     if (!canMark || classStudents.length === 0) return;
     setBusy(true);
     try {
+      const batchTime = nowShortTime();
       for (const st of classStudents) {
-        await markStatus('student', st.id, st.studentCode, st.nameBn, st.className, st.section, 'Present', 'Manual');
+        await markStatus(
+          'student',
+          st.id,
+          st.studentCode,
+          st.nameBn,
+          st.className,
+          st.section,
+          'Present',
+          'Manual',
+          { checkInTime: batchTime }
+        );
       }
       await logAudit('BULK_ATTENDANCE', 'Attendance', `Marked ${classStudents.length} students Present for ${selectedDate}`);
       pushToast({
@@ -122,21 +153,86 @@ export const AttendanceModule: React.FC = () => {
     e.preventDefault();
     const code = qrInput.trim().toLowerCase();
     if (!code) return;
+
+    const currentTime = nowShortTime();
     const student = data.students.find((s) => s.studentCode.toLowerCase() === code);
-    if (!student) {
-      pushToast({
-        title: language === 'bn' ? 'শিক্ষার্থী আইডি পাওয়া যায়নি' : 'Student code not found',
-        message: qrInput,
-        type: 'warning',
-      });
+    if (student) {
+      if (qrScanAction === 'checkout') {
+        const existing = attendanceMap.get(`student_${student.id}`);
+        if (existing) {
+          await updateRecord('attendance', existing.id, { checkOutTime: currentTime });
+          pushToast({
+            title: language === 'bn' ? `প্রস্থান (Check-Out): ${student.nameBn}` : `Checked Out: ${student.nameEn}`,
+            message: `OUT: ${currentTime}`,
+            type: 'success',
+          });
+        } else {
+          pushToast({
+            title: language === 'bn' ? 'প্রথমে চেক-ইন প্রয়োজন' : 'No Check-In record found today',
+            type: 'warning',
+          });
+        }
+      } else {
+        await markStatus(
+          'student',
+          student.id,
+          student.studentCode,
+          student.nameBn,
+          student.className,
+          student.section,
+          'Present',
+          'QR',
+          { checkInTime: currentTime }
+        );
+        pushToast({
+          title: language === 'bn' ? `QR চেক-ইন সম্পন্ন: ${student.nameBn}` : `QR Check-in Recorded: ${student.nameEn}`,
+          message: `IN: ${currentTime}`,
+          type: 'success',
+        });
+      }
+      setQrInput('');
       return;
     }
-    await markStatus('student', student.id, student.studentCode, student.nameBn, student.className, student.section, 'Present', 'QR');
+
+    const emp = data.staff.find((st) => st.employeeCode.toLowerCase() === code);
+    if (emp) {
+      if (qrScanAction === 'checkout') {
+        const existing = attendanceMap.get(`staff_${emp.id}`);
+        if (existing) {
+          await updateRecord('attendance', existing.id, { checkOutTime: currentTime });
+          pushToast({
+            title: language === 'bn' ? `শিক্ষক/কর্মী প্রস্থান: ${emp.nameBn}` : `Staff Checked Out: ${emp.nameEn}`,
+            message: `OUT: ${currentTime}`,
+            type: 'success',
+          });
+        }
+      } else {
+        await markStatus(
+          'staff',
+          emp.id,
+          emp.employeeCode,
+          emp.nameBn,
+          emp.department,
+          'Staff',
+          'Present',
+          'QR',
+          { checkInTime: currentTime }
+        );
+        pushToast({
+          title: language === 'bn' ? `শিক্ষক/কর্মী চেক-ইন: ${emp.nameBn}` : `Staff Checked In: ${emp.nameEn}`,
+          message: `IN: ${currentTime}`,
+          type: 'success',
+        });
+      }
+      setQrInput('');
+      return;
+    }
+
     pushToast({
-      title: language === 'bn' ? `QR চেক-ইন সম্পন্ন: ${student.nameBn}` : `QR Check-in Recorded: ${student.nameEn}`,
-      type: 'success',
+      title: language === 'bn' ? 'শিক্ষার্থী বা কর্মী আইডি পাওয়া যায়নি' : 'Student or Staff ID not found',
+      message: qrInput,
+      type: 'warning',
     });
-    setQrInput('');
   };
 
   const summary = useMemo(() => {
@@ -146,52 +242,75 @@ export const AttendanceModule: React.FC = () => {
     const absent = list.filter((x) => x === 'Absent').length;
     const leave = list.filter((x) => x === 'Leave').length;
     const pct = classStudents.length > 0 ? Math.round(((present + late) / classStudents.length) * 100) : 0;
-    return { present, late, absent, leave, pct };
-  }, [classStudents, attendanceMap]);
+    const insideVisitors = data.visitors.filter((v) => v.status === 'Inside').length;
+    return { present, late, absent, leave, pct, alertCount: absent + late, insideVisitors };
+  }, [classStudents, attendanceMap, data.visitors]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="no-print flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white">
-            {language === 'bn' ? 'স্মার্ট উপস্থিতি ব্যবস্থাপনা' : 'Smart Attendance Management'}
+            {language === 'bn' ? 'স্মার্ট উপস্থিতি ও ক্যাম্পাস নিরাপত্তা' : 'Smart Attendance & Campus Security'}
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {language === 'bn'
-              ? `তারিখ: ${formatBDDate(selectedDate, 'bn')} · উপস্থিতি হার ${summary.pct}% · অনুপস্থিতিতে স্বয়ংক্রিয় অভিভাবক নোটিফিকেশন`
-              : `Date: ${formatBDDate(selectedDate, 'en')} · Rate ${summary.pct}% · Auto guardian absence alerts active`}
+              ? `তারিখ: ${formatBDDate(selectedDate, 'bn')} · উপস্থিতি হার ${summary.pct}% · QR গেট স্ক্যান, অনুপস্থিতি অ্যালার্ট ও ভিজিটর/গেট পাস`
+              : `Date: ${formatBDDate(selectedDate, 'en')} · Rate ${summary.pct}% · QR Gate Scanner, Guardian Alerts & Visitor/Gate Pass`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+          <div className="inline-flex flex-wrap items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 gap-0.5">
             {[
               { id: 'students', label: language === 'bn' ? 'শিক্ষার্থী হাজিরা' : 'Students', icon: Users },
-              { id: 'qr', label: language === 'bn' ? 'QR স্ক্যানার' : 'QR Scanner', icon: Camera },
+              { id: 'qr', label: language === 'bn' ? 'QR গেট স্ক্যানার' : 'QR Scanner', icon: Camera },
+              {
+                id: 'alerts',
+                label: language === 'bn' ? 'অনুপস্থিতি অ্যালার্ট' : 'Alerts',
+                icon: MessageSquareWarning,
+                badge: summary.alertCount,
+              },
+              {
+                id: 'security',
+                label: language === 'bn' ? 'ভিজিটর ও গেট পাস' : 'Visitor & Gate Pass',
+                icon: ShieldCheck,
+                badge: summary.insideVisitors,
+              },
               { id: 'staff', label: language === 'bn' ? 'শিক্ষক/কর্মী' : 'Staff', icon: CheckCheck },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id as typeof tab)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                   tab === item.id
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'btn-3d-orange'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <item.icon className="w-3.5 h-3.5" />
                 {item.label}
+                {typeof item.badge === 'number' && item.badge > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums ${
+                      tab === item.id ? 'bg-white/25 text-white' : 'bg-orange-500/15 text-orange-700 dark:text-orange-300'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
               </button>
             ))}
           </div>
+
           <button
             type="button"
             onClick={() => setQrModalOpen(true)}
-            className="no-print inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-3.5 py-2 text-xs font-semibold shadow-sm shadow-blue-600/20 transition-all whitespace-nowrap cursor-pointer"
+            className="no-print inline-flex items-center gap-1.5 rounded-xl glass-control text-orange-700 dark:text-orange-300 px-3 py-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
-            {language === 'bn' ? 'QR উপস্থিতি' : 'QR Attendance'}
+            {language === 'bn' ? 'দৈনিক QR' : 'Daily QR'}
           </button>
           <button
             type="button"
@@ -199,60 +318,62 @@ export const AttendanceModule: React.FC = () => {
             className="no-print inline-flex items-center gap-1.5 rounded-xl glass-control px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
-            {language === 'bn' ? 'হাজিরা শিট প্রিন্ট' : 'Print Sheet'}
+            {language === 'bn' ? 'প্রিন্ট' : 'Print'}
           </button>
         </div>
       </div>
 
-      {/* Controls & Summary Bar */}
-      <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
-          />
-          {(tab === 'students' || tab === 'qr') && (
-            <select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium"
-            >
-              <option value="All">{language === 'bn' ? 'সকল শ্রেণি' : 'All Classes'}</option>
-              {CLASSES_LIST.map((c) => (
-                <option key={c} value={c}>{language === 'bn' ? CLASS_BN[c] : c}</option>
-              ))}
-            </select>
-          )}
-          {tab === 'students' && canMark && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleBulkPresent()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-semibold whitespace-nowrap"
-            >
-              <CheckCheck className="w-3.5 h-3.5" />
-              {language === 'bn' ? 'সবাইকে উপস্থিত করুন' : 'Bulk Mark Present'}
-            </button>
-          )}
-        </div>
+      {/* Controls & Summary Bar (for Attendance & Alerts Tabs) */}
+      {tab !== 'security' && (
+        <div className="no-print glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono"
+            />
+            {(tab === 'students' || tab === 'qr' || tab === 'alerts') && (
+              <select
+                value={selectedClass}
+                onChange={(e) => setSelectedClass(e.target.value)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium"
+              >
+                <option value="All">{language === 'bn' ? 'সকল শ্রেণি' : 'All Classes'}</option>
+                {CLASSES_LIST.map((c) => (
+                  <option key={c} value={c}>{language === 'bn' ? CLASS_BN[c] : c}</option>
+                ))}
+              </select>
+            )}
+            {tab === 'students' && canMark && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleBulkPresent()}
+                className="inline-flex items-center gap-1.5 rounded-lg btn-3d-orange disabled:opacity-60 px-3.5 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                {language === 'bn' ? 'সবাইকে উপস্থিত করুন' : 'Bulk Mark Present'}
+              </button>
+            )}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
-          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-            {language === 'bn' ? 'উপস্থিত:' : 'Present:'} {summary.present}
-          </span>
-          <span className="text-red-600 dark:text-red-400 font-semibold">
-            {language === 'bn' ? 'অনুপস্থিত:' : 'Absent:'} {summary.absent}
-          </span>
-          <span className="text-amber-600 dark:text-amber-400 font-semibold">
-            {language === 'bn' ? 'বিলম্ব:' : 'Late:'} {summary.late}
-          </span>
-          <span className="text-blue-600 dark:text-blue-400 font-semibold">
-            {language === 'bn' ? 'ছুটি:' : 'Leave:'} {summary.leave}
-          </span>
+          <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+              {language === 'bn' ? 'উপস্থিত:' : 'Present:'} {summary.present}
+            </span>
+            <span className="text-red-600 dark:text-red-400 font-semibold">
+              {language === 'bn' ? 'অনুপস্থিত:' : 'Absent:'} {summary.absent}
+            </span>
+            <span className="text-amber-600 dark:text-amber-400 font-semibold">
+              {language === 'bn' ? 'বিলম্ব:' : 'Late:'} {summary.late}
+            </span>
+            <span className="text-blue-600 dark:text-blue-400 font-semibold">
+              {language === 'bn' ? 'ছুটি:' : 'Leave:'} {summary.leave}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {tab === 'students' && (
         <div className="print-surface glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
@@ -263,7 +384,7 @@ export const AttendanceModule: React.FC = () => {
                   <th className="px-4 py-3">{language === 'bn' ? 'রোল ও আইডি' : 'Roll & ID'}</th>
                   <th className="px-4 py-3">{language === 'bn' ? 'শিক্ষার্থীর নাম' : 'Student Name'}</th>
                   <th className="px-4 py-3">{language === 'bn' ? 'শ্রেণি' : 'Class'}</th>
-                  <th className="px-4 py-3">{language === 'bn' ? 'মাধ্যম' : 'Method'}</th>
+                  <th className="px-4 py-3">{language === 'bn' ? 'ইন / আউট ও মাধ্যম' : 'In / Out & Method'}</th>
                   <th className="px-4 py-3 text-right">{language === 'bn' ? 'উপস্থিতি নির্বাচন' : 'Attendance Status'}</th>
                 </tr>
               </thead>
@@ -284,8 +405,24 @@ export const AttendanceModule: React.FC = () => {
                       <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
                         {language === 'bn' ? CLASS_BN[st.className] || st.className : st.className} ({st.section})
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-500 font-mono">
-                        {rec?.method || '—'}
+                      <td className="px-4 py-3 text-xs font-mono">
+                        {rec ? (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px]">
+                              {rec.method}
+                            </span>
+                            {rec.checkInTime && (
+                              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 text-[11px]">
+                                <Clock className="w-3 h-3" /> {rec.checkInTime}
+                              </span>
+                            )}
+                            {rec.checkOutTime && (
+                              <span className="text-slate-500 text-[11px]">→ {rec.checkOutTime}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
@@ -315,7 +452,7 @@ export const AttendanceModule: React.FC = () => {
                                     status
                                   )
                                 }
-                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                                   active
                                     ? activeStyle
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -356,55 +493,83 @@ export const AttendanceModule: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 text-blue-700 dark:text-blue-400">
+                <div className="flex items-center gap-2.5 text-orange-700 dark:text-orange-400">
                   <QrCode className="w-5 h-5" />
                   <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {language === 'bn' ? 'QR কোড তাৎক্ষণিক চেক-ইন' : 'Instant QR Code Check-In'}
+                    {language === 'bn' ? 'USB বারকোড / ম্যানুয়াল আইডি গেট স্ক্যান' : 'USB Barcode / Manual ID Gate Scan'}
                   </h3>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setQrModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-3 py-1.5 text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  {language === 'bn' ? 'দৈনিক QR মোডাল খুলুন' : 'Open Daily QR Modal'}
-                </button>
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => setQrScanAction('checkin')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
+                      qrScanAction === 'checkin' ? 'btn-3d-orange' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {language === 'bn' ? 'প্রবেশ (In)' : 'Check-In'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrScanAction('checkout')}
+                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer ${
+                      qrScanAction === 'checkout' ? 'btn-3d-orange' : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {language === 'bn' ? 'প্রস্থান (Out)' : 'Check-Out'}
+                  </button>
+                </div>
               </div>
               <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {language === 'bn'
-                  ? 'শিক্ষার্থীর আইডি কার্ডের QR কোড স্ক্যান করুন অথবা নিচে শিক্ষার্থী কোড লিখে এন্টার চাপুন। সাথে সাথে উপস্থিতি ক্লাউডে রেকর্ড হবে।'
-                  : 'Scan a student ID QR code (keyboard wedge scanner supported) or type the Student ID below to log instant QR attendance.'}
+                  ? 'শিক্ষার্থী বা শিক্ষকের আইডি কার্ড USB বারকোড/QR স্ক্যানারে ধরুন অথবা কোড লিখে এন্টার চাপুন। ইন-টাইম ও আউট-টাইম তাৎক্ষণিক সংরক্ষিত হবে।'
+                  : 'Scan a Student or Staff ID card with a USB barcode/QR wedge scanner or enter the ID below to record Check-In / Check-Out timestamps.'}
               </p>
               <form onSubmit={handleQrCheckIn} className="mt-4 flex gap-2">
                 <input
                   type="text"
                   value={qrInput}
                   onChange={(e) => setQrInput(e.target.value)}
-                  placeholder="SS360-2026-0901"
+                  placeholder="SS360-2026-0901 / EMP-2026-001"
                   className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
                 />
                 <button
                   type="submit"
                   disabled={!canMark}
-                  className="rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white px-4 py-2 text-xs font-semibold whitespace-nowrap"
+                  className="rounded-lg btn-3d-orange disabled:opacity-50 px-4 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
-                  {language === 'bn' ? 'চেক-ইন করুন' : 'Check In'}
+                  {qrScanAction === 'checkin'
+                    ? language === 'bn'
+                      ? 'চেক-ইন'
+                      : 'Check In'
+                    : language === 'bn'
+                    ? 'চেক-আউট'
+                    : 'Check Out'}
                 </button>
               </form>
               <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <p className="text-xs font-semibold text-slate-500 mb-2">
-                  {language === 'bn' ? 'দ্রুত পরীক্ষার জন্য আইডি ক্লিক করুন:' : 'Quick Student IDs:'}
+                  {language === 'bn' ? 'দ্রুত পরীক্ষার জন্য শিক্ষার্থী/শিক্ষক আইডি ক্লিক করুন:' : 'Quick Test IDs (Students & Staff):'}
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {data.students.slice(0, 5).map((s) => (
+                  {data.students.slice(0, 4).map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       onClick={() => setQrInput(s.studentCode)}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-mono text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs font-mono text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       {s.studentCode}
+                    </button>
+                  ))}
+                  {data.staff.slice(0, 2).map((emp) => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => setQrInput(emp.employeeCode)}
+                      className="rounded-lg border border-orange-200 dark:border-orange-800/60 px-2.5 py-1 text-xs font-mono text-orange-700 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-orange-900/20 cursor-pointer"
+                    >
+                      {emp.employeeCode}
                     </button>
                   ))}
                 </div>
@@ -427,7 +592,7 @@ export const AttendanceModule: React.FC = () => {
                 <p>Status: <span className="text-amber-600 dark:text-amber-400 font-semibold">Webhook Ready (Hardware Offline)</span></p>
                 <p>Payload Schema: &#123; schoolId, studentCode, timestamp, readerId &#125;</p>
                 <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 pt-1">
-                  <BellRing className="w-3.5 h-3.5" /> Auto-Guardian Absence Alert: Active
+                  <BellRing className="w-3.5 h-3.5" /> Auto-Guardian Absence Alert & Gate Pass Verification: Active
                 </p>
               </div>
             </div>
@@ -435,26 +600,48 @@ export const AttendanceModule: React.FC = () => {
         </div>
       )}
 
+      {tab === 'alerts' && (
+        <AttendanceAlertCenter
+          selectedDate={selectedDate}
+          selectedClass={selectedClass}
+          attendanceMap={attendanceMap}
+        />
+      )}
+
+      {tab === 'security' && <CampusSecurityPanel />}
+
       {tab === 'staff' && (
-        <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+        <div className="print-surface glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200 dark:border-slate-800 text-left text-xs font-semibold text-slate-500">
                 <tr>
                   <th className="px-4 py-3">{language === 'bn' ? 'কর্মী কোড' : 'Code'}</th>
                   <th className="px-4 py-3">{language === 'bn' ? 'নাম ও পদবি' : 'Name & Designation'}</th>
+                  <th className="px-4 py-3">{language === 'bn' ? 'ইন / আউট সময়' : 'In / Out Time'}</th>
                   <th className="px-4 py-3 text-right">{language === 'bn' ? 'উপস্থিতি' : 'Status'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {data.staff.map((emp) => {
-                  const currentStatus = attendanceMap.get(`staff_${emp.id}`)?.status;
+                  const rec = attendanceMap.get(`staff_${emp.id}`);
+                  const currentStatus = rec?.status;
                   return (
                     <tr key={emp.id}>
                       <td className="px-4 py-3 font-mono text-xs text-slate-500">{emp.employeeCode}</td>
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900 dark:text-white">{language === 'bn' ? emp.nameBn : emp.nameEn}</p>
                         <p className="text-xs text-slate-500">{emp.designation}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono">
+                        {rec?.checkInTime ? (
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            {rec.checkInTime}
+                            {rec.checkOutTime ? ` → ${rec.checkOutTime}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
@@ -466,13 +653,21 @@ export const AttendanceModule: React.FC = () => {
                               onClick={() =>
                                 void markStatus('staff', emp.id, emp.employeeCode, emp.nameBn, emp.department, 'Staff', status)
                               }
-                              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                                 currentStatus === status
-                                  ? 'bg-blue-700 text-white'
+                                  ? 'btn-3d-orange'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              {status}
+                              {language === 'bn'
+                                ? status === 'Present'
+                                  ? 'উপস্থিত'
+                                  : status === 'Absent'
+                                  ? 'অনুপস্থিত'
+                                  : status === 'Late'
+                                  ? 'বিলম্ব'
+                                  : 'ছুটি'
+                                : status}
                             </button>
                           ))}
                         </div>
@@ -485,6 +680,7 @@ export const AttendanceModule: React.FC = () => {
           </div>
         </div>
       )}
+
       <QrAttendanceModal
         open={qrModalOpen}
         onClose={() => setQrModalOpen(false)}

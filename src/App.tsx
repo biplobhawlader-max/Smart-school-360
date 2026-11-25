@@ -7,20 +7,25 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   FileBarChart2,
   GraduationCap,
+  IdCard,
   Info,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
+  ScrollText,
+  Search,
   Settings,
   Sparkles,
   Sun,
   UserCheck,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -28,16 +33,23 @@ import {
   BellRing,
   Library,
   Database,
+  Globe,
 } from 'lucide-react';
+import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LoginScreen } from './components/LoginScreen';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { PublicSchoolPortal } from './components/PublicSchoolPortal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { NAV_LABELS, t } from './i18n';
+import { applyBrandTheme } from './lib/brandingTheme';
 import { formatBDDate, ROLE_LABELS, ROLE_PERMISSIONS } from './lib/utils';
 import { AcademicsModule } from './modules/AcademicsModule';
+import { AdmissionsModule } from './modules/AdmissionsModule';
 import { AiAssistantModule } from './modules/AiAssistantModule';
 import { AttendanceModule } from './modules/AttendanceModule';
+import { CardsAndSeatPlanModule } from './modules/CardsAndSeatPlanModule';
+import { CertificatesModule } from './modules/CertificatesModule';
 import { DashboardView } from './modules/DashboardView';
 import { ExamsModule } from './modules/ExamsModule';
 import { FinanceModule } from './modules/FinanceModule';
@@ -57,6 +69,9 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   attendance: ClipboardCheck,
   academics: CalendarDays,
   exams: Award,
+  cards: IdCard,
+  certificates: ScrollText,
+  admissions: UserPlus,
   finance: Wallet,
   lms: BookOpen,
   notices: Bell,
@@ -80,6 +95,42 @@ const ALL_ROLES: UserRole[] = [
   'transport_manager',
 ];
 
+interface NavGroupConfig {
+  id: string;
+  labelBn: string;
+  labelEn: string;
+  modules: ModuleKey[];
+}
+
+const SIDEBAR_NAV_GROUPS: NavGroupConfig[] = [
+  {
+    id: 'academics_group',
+    labelBn: 'শিক্ষার্থী ও একাডেমিক',
+    labelEn: 'Students & Academics',
+    modules: ['students', 'attendance', 'academics', 'lms'],
+  },
+  {
+    id: 'exams_group',
+    labelBn: 'পরীক্ষা, কার্ড ও সনদ',
+    labelEn: 'Exams, Cards & Certs',
+    modules: ['exams', 'cards', 'certificates'],
+  },
+  {
+    id: 'finance_group',
+    labelBn: 'ভর্তি, অর্থ ও যোগাযোগ',
+    labelEn: 'Admissions & Finance',
+    modules: ['admissions', 'finance', 'notices'],
+  },
+  {
+    id: 'operations_group',
+    labelBn: 'প্রশাসন ও বিশ্লেষণ',
+    labelEn: 'Admin & Insights',
+    modules: ['staff', 'operations', 'reports', 'ai', 'settings'],
+  },
+];
+
+const SIDEBAR_GROUPS_STORAGE_KEY = 'ss360_sidebar_groups_v1';
+
 const AmbientGlassBackdrop: React.FC = () => (
   <div
     aria-hidden="true"
@@ -95,6 +146,7 @@ const WorkspaceShell: React.FC = () => {
   const {
     firebaseUser,
     profile,
+    currentMember,
     authReady,
     effectiveRole,
     previewRole,
@@ -114,10 +166,51 @@ const WorkspaceShell: React.FC = () => {
     requestPushPermission,
   } = useSchool();
 
-  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  const [initialVerifyCode] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('verify') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [initialTvMode] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('tv') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [initialAdmissionsFlag] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('admissions') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [activeModule, setActiveModule] = useState<ModuleKey>(() => {
+    if (initialVerifyCode) return 'certificates';
+    if (initialTvMode || initialAdmissionsFlag) return 'admissions';
+    return 'dashboard';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
+  const [showPublicPortalPreview, setShowPublicPortalPreview] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+      if (saved) return JSON.parse(saved) as Record<string, boolean>;
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      academics_group: true,
+      exams_group: true,
+      finance_group: true,
+      operations_group: true,
+    };
+  });
   const [readNoticeIds, setReadNoticeIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('ss360_read_notices');
@@ -127,16 +220,82 @@ const WorkspaceShell: React.FC = () => {
     }
   });
 
-  const allowedModules = useMemo(
-    () => ROLE_PERMISSIONS[effectiveRole] || ['dashboard'],
-    [effectiveRole]
-  );
+  const allowedModules = useMemo(() => {
+    const roleDefaults = ROLE_PERMISSIONS[effectiveRole] || ['dashboard'];
+    if (
+      !previewRole &&
+      effectiveRole !== 'super_admin' &&
+      Array.isArray(currentMember?.allowedModules) &&
+      currentMember.allowedModules.length > 0
+    ) {
+      const delegated = new Set<ModuleKey>(['dashboard', ...currentMember.allowedModules]);
+      return roleDefaults.filter((mod) => delegated.has(mod));
+    }
+    return roleDefaults;
+  }, [effectiveRole, previewRole, currentMember?.allowedModules]);
 
   useEffect(() => {
     if (!allowedModules.includes(activeModule)) {
       setActiveModule('dashboard');
     }
   }, [allowedModules, activeModule]);
+
+  // Apply school's institutional color theme preset live
+  useEffect(() => {
+    applyBrandTheme(data.school?.branding?.themePreset);
+  }, [data.school?.branding?.themePreset]);
+
+  // Auto-expand the sidebar group containing the active module
+  useEffect(() => {
+    const parentGroup = SIDEBAR_NAV_GROUPS.find((g) => g.modules.includes(activeModule));
+    if (parentGroup && !expandedGroups[parentGroup.id]) {
+      setExpandedGroups((prev) => {
+        const next = { ...prev, [parentGroup.id]: true };
+        try {
+          localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+  }, [activeModule, expandedGroups]);
+
+  // Global Ctrl+K / Cmd+K shortcut for Quick Search Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!firebaseUser || showPublicPortalPreview) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+      if (
+        e.key === '/' &&
+        !commandOpen &&
+        !(e.target instanceof HTMLInputElement) &&
+        !(e.target instanceof HTMLTextAreaElement) &&
+        !(e.target instanceof HTMLSelectElement)
+      ) {
+        e.preventDefault();
+        setCommandOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [firebaseUser, showPublicPortalPreview, commandOpen]);
+
+  const toggleSidebarGroup = (groupId: string) => {
+    setExpandedGroups((prev) => {
+      const next = { ...prev, [groupId]: !prev[groupId] };
+      try {
+        localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const sortedNotices = useMemo(() => {
     return [...data.notices].sort((a, b) =>
@@ -176,7 +335,28 @@ const WorkspaceShell: React.FC = () => {
   }
 
   if (!firebaseUser) {
-    return <LoginScreen />;
+    return (
+      <PublicSchoolPortal
+        initialSection={
+          initialVerifyCode
+            ? 'verify'
+            : initialAdmissionsFlag
+            ? 'admissions'
+            : 'home'
+        }
+        initialVerifyCode={initialVerifyCode}
+        autoLaunchTv={initialTvMode}
+      />
+    );
+  }
+
+  if (showPublicPortalPreview) {
+    return (
+      <PublicSchoolPortal
+        isPreviewMode
+        onExitPreview={() => setShowPublicPortalPreview(false)}
+      />
+    );
   }
 
   const handleNavigate = (mod: ModuleKey) => {
@@ -200,6 +380,12 @@ const WorkspaceShell: React.FC = () => {
         return <AcademicsModule onOpenAi={() => handleNavigate('ai')} />;
       case 'exams':
         return <ExamsModule />;
+      case 'cards':
+        return <CardsAndSeatPlanModule />;
+      case 'certificates':
+        return <CertificatesModule initialVerifyCode={initialVerifyCode} />;
+      case 'admissions':
+        return <AdmissionsModule autoLaunchTv={initialTvMode} />;
       case 'finance':
         return <FinanceModule />;
       case 'lms':
@@ -233,9 +419,18 @@ const WorkspaceShell: React.FC = () => {
           onClick={() => handleNavigate('dashboard')}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
-          <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center shrink-0">
-            <GraduationCap className="w-5 h-5" />
-          </div>
+          {data.school?.branding?.logoDataUrl ? (
+            <img
+              src={data.school.branding.logoDataUrl}
+              alt={schoolDisplayName}
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-xl object-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5 shrink-0"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5" />
+            </div>
+          )}
           {!sidebarCollapsed && (
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
@@ -257,39 +452,132 @@ const WorkspaceShell: React.FC = () => {
         </button>
       </div>
 
-      {/* Navigation List */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {allowedModules.map((mod) => {
-          const Icon = MODULE_ICONS[mod];
-          const isActive = activeModule === mod;
+      {/* Quick Search Button inside Sidebar */}
+      <div className="px-3 pt-3 pb-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setCommandOpen(true);
+          }}
+          title={language === 'bn' ? 'কুইক সার্চ (Ctrl+K)' : 'Quick Search (Ctrl+K)'}
+          className={`w-full flex items-center gap-2.5 rounded-xl glass-control px-3 py-2 text-xs text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer ${
+            sidebarCollapsed ? 'justify-center px-2' : ''
+          }`}
+        >
+          <Search className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+          {!sidebarCollapsed && (
+            <>
+              <span className="truncate flex-1 text-left">
+                {language === 'bn' ? 'দ্রুত খুঁজুন...' : 'Quick Search...'}
+              </span>
+              <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                Ctrl+K
+              </span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Categorized Navigation List */}
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+        {/* Pinned Dashboard Entry */}
+        {allowedModules.includes('dashboard') && (() => {
+          const DashIcon = MODULE_ICONS.dashboard;
+          const isActive = activeModule === 'dashboard';
           return (
             <button
-              key={mod}
               type="button"
-              onClick={() => handleNavigate(mod)}
-              title={sidebarCollapsed ? NAV_LABELS[mod][language] : undefined}
+              onClick={() => handleNavigate('dashboard')}
+              title={sidebarCollapsed ? NAV_LABELS.dashboard[language] : undefined}
               className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
                 isActive
                   ? 'btn-3d-orange font-semibold'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
               } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
             >
-              <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'}`} />
+              <DashIcon
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'
+                }`}
+              />
               {!sidebarCollapsed && (
-                <span className="truncate">{NAV_LABELS[mod][language]}</span>
-              )}
-              {!sidebarCollapsed && mod === 'notices' && unreadCount > 0 && (
-                <span
-                  className={`ml-auto text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
-                    isActive
-                      ? 'bg-white/25 text-white'
-                      : 'bg-orange-500/15 dark:bg-orange-400/20 text-orange-800 dark:text-orange-200'
-                  }`}
-                >
-                  {unreadCount}
-                </span>
+                <span className="truncate">{NAV_LABELS.dashboard[language]}</span>
               )}
             </button>
+          );
+        })()}
+
+        {/* Collapsible Smart Module Groups */}
+        {SIDEBAR_NAV_GROUPS.map((group) => {
+          const groupMods = group.modules.filter((m) => allowedModules.includes(m));
+          if (groupMods.length === 0) return null;
+          const isExpanded = expandedGroups[group.id] !== false;
+          const hasActiveInGroup = groupMods.includes(activeModule);
+
+          return (
+            <div key={group.id} className="space-y-1">
+              {sidebarCollapsed ? (
+                <div className="my-2 border-t border-slate-200/70 dark:border-white/10" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => toggleSidebarGroup(group.id)}
+                  className="w-full flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                >
+                  <span className={hasActiveInGroup ? 'text-orange-700 dark:text-orange-400' : ''}>
+                    {language === 'bn' ? group.labelBn : group.labelEn}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      isExpanded ? 'rotate-0' : '-rotate-90'
+                    }`}
+                  />
+                </button>
+              )}
+
+              {(sidebarCollapsed || isExpanded) && (
+                <div className="space-y-0.5">
+                  {groupMods.map((mod) => {
+                    const Icon = MODULE_ICONS[mod];
+                    const isActive = activeModule === mod;
+                    return (
+                      <button
+                        key={mod}
+                        type="button"
+                        onClick={() => handleNavigate(mod)}
+                        title={sidebarCollapsed ? NAV_LABELS[mod][language] : undefined}
+                        className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                          isActive
+                            ? 'btn-3d-orange font-semibold'
+                            : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
+                        } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+                      >
+                        <Icon
+                          className={`w-[17px] h-[17px] shrink-0 ${
+                            isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'
+                          }`}
+                        />
+                        {!sidebarCollapsed && (
+                          <span className="truncate">{NAV_LABELS[mod][language]}</span>
+                        )}
+                        {!sidebarCollapsed && mod === 'notices' && unreadCount > 0 && (
+                          <span
+                            className={`ml-auto text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                              isActive
+                                ? 'bg-white/25 text-white'
+                                : 'bg-orange-500/15 dark:bg-orange-400/20 text-orange-800 dark:text-orange-200'
+                            }`}
+                          >
+                            {unreadCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           );
         })}
       </nav>
@@ -363,7 +651,7 @@ const WorkspaceShell: React.FC = () => {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Frosted Glass Top Bar */}
-        <header className="no-print sticky top-0 z-30 h-16 glass-header px-4 lg:px-6 flex items-center justify-between gap-3">
+        <header className="no-print sticky top-0 z-30 h-14 lg:h-16 glass-header px-4 lg:px-6 flex items-center justify-between gap-3">
           {/* Left: Mobile Trigger & Breadcrumb */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -388,6 +676,22 @@ const WorkspaceShell: React.FC = () => {
 
           {/* Right: Frosted Controls */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Global Quick Search Trigger (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              title={language === 'bn' ? 'গ্লোবাল কুইক সার্চ (Ctrl+K)' : 'Global Quick Search (Ctrl+K)'}
+              className="inline-flex items-center gap-2 rounded-xl glass-control px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Search className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+              <span className="hidden sm:inline font-medium">
+                {language === 'bn' ? 'খুঁজুন...' : 'Search...'}
+              </span>
+              <span className="hidden lg:inline font-mono text-[10px] text-slate-400 dark:text-slate-500">
+                Ctrl+K
+              </span>
+            </button>
+
             {/* Role Preview Switcher (Admins/Principal) */}
             {canSwitchRole && (
               <div className="hidden md:flex items-center gap-1.5">
@@ -411,6 +715,19 @@ const WorkspaceShell: React.FC = () => {
                 </select>
               </div>
             )}
+
+            {/* Public School Website Preview */}
+            <button
+              type="button"
+              onClick={() => setShowPublicPortalPreview(true)}
+              title={language === 'bn' ? 'পাবলিক স্কুল পোর্টাল দেখুন' : 'View Public School Portal'}
+              className="inline-flex items-center gap-1.5 rounded-xl glass-control px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:text-orange-600 dark:hover:text-orange-400 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">
+                {language === 'bn' ? 'পাবলিক পোর্টাল' : 'Public Portal'}
+              </span>
+            </button>
 
             {/* PWA Install Button */}
             <PWAInstallButton lang={language} compact />
@@ -513,7 +830,7 @@ const WorkspaceShell: React.FC = () => {
         )}
 
         {/* Active Module Content */}
-        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-4 pb-24 lg:p-6 lg:pb-6 max-w-[1600px] w-full mx-auto">
           {renderActiveModule()}
         </main>
       </div>
@@ -687,6 +1004,31 @@ const WorkspaceShell: React.FC = () => {
           })}
         </div>
       )}
+
+      {/* Global Quick Search & Command Palette (Ctrl+K) */}
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        allowedModules={allowedModules}
+        onNavigate={handleNavigate}
+        onOpenPublicPortal={() => setShowPublicPortalPreview(true)}
+      />
+
+      {/* Mobile-First Role-Aware Bottom Navigation Bar */}
+      <MobileBottomNav
+        activeModule={activeModule}
+        allowedModules={allowedModules}
+        effectiveRole={effectiveRole}
+        previewRole={previewRole}
+        canSwitchRole={canSwitchRole}
+        onSetPreviewRole={(role) => setPreviewRole(role)}
+        language={language}
+        unreadNotices={unreadCount}
+        onNavigate={handleNavigate}
+        onOpenSearch={() => setCommandOpen(true)}
+        onOpenPublicPortal={() => setShowPublicPortalPreview(true)}
+        onOpenFullDrawer={() => setMobileMenuOpen(true)}
+      />
 
       {/* Offline / Pending Sync Indicator */}
       <OfflineIndicator lang={language} hasPendingWrites={data.hasPendingWrites} />

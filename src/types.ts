@@ -20,6 +20,9 @@ export type ModuleKey =
   | 'attendance'
   | 'academics'
   | 'exams'
+  | 'cards'
+  | 'certificates'
+  | 'admissions'
   | 'finance'
   | 'lms'
   | 'notices'
@@ -81,6 +84,26 @@ export interface ExamResultConfig {
   };
 }
 
+export type BrandThemePreset =
+  | 'sunset_orange'
+  | 'emerald_bd'
+  | 'royal_navy'
+  | 'crimson_heritage'
+  | 'indigo_modern';
+
+export interface SchoolBranding {
+  logoDataUrl?: string;
+  principalSignatureUrl?: string;
+  principalNameBn?: string;
+  principalNameEn?: string;
+  schoolMottoBn?: string;
+  schoolMottoEn?: string;
+  establishedYear?: string;
+  boardName?: string;
+  themePreset?: BrandThemePreset;
+  onboardingCompleted?: boolean;
+}
+
 export interface School {
   id: string;
   schoolId: string;
@@ -96,6 +119,7 @@ export interface School {
   gradingScale?: GradeRule[];
   examResultConfig?: ExamResultConfig;
   integrations?: SchoolIntegrations;
+  branding?: SchoolBranding;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -125,6 +149,10 @@ export interface SchoolMember {
   status: 'active' | 'inactive';
   linkedStudentIds?: string[];
   inviteId?: string;
+  photoUrl?: string;
+  allowedModules?: ModuleKey[];
+  adminScope?: string;
+  managedByUid?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -138,6 +166,10 @@ export interface RoleInvite {
   name: string;
   role: UserRole;
   linkedStudentIds?: string[];
+  photoUrl?: string;
+  allowedModules?: ModuleKey[];
+  adminScope?: string;
+  managedByUid?: string;
   status: 'pending' | 'claimed';
   claimedByUid?: string;
   createdAt?: unknown;
@@ -190,6 +222,7 @@ export interface StaffMember {
   joiningDate?: string;
   assignedClasses?: string[];
   performanceScore?: number;
+  photoUrl?: string;
   status: 'Active' | 'On Leave' | 'Resigned';
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -244,6 +277,8 @@ export interface AttendanceRecord {
   section?: string;
   status: 'Present' | 'Absent' | 'Late' | 'Leave';
   method: 'Manual' | 'QR' | 'RFID';
+  checkInTime?: string;
+  checkOutTime?: string;
   remarks?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -307,11 +342,30 @@ export interface FeeInvoice {
   className: string;
   category: 'Tuition' | 'Admission' | 'Examination' | 'Transport' | 'Library Fine' | 'Other';
   month?: string;
+  grossAmount?: number;
+  waiverAmount?: number;
+  waiverType?: 'None' | 'Merit Scholarship' | 'Sibling Discount' | 'Financial Aid' | 'Staff Child' | 'Full Free';
+  waiverReason?: string;
+  lateFine?: number;
   amount: number;
   paidAmount: number;
   dueDate: string;
   paidDate?: string;
-  paymentMethod?: 'Cash' | 'Bank' | 'bKash (Pending Gateway)' | 'Nagad (Pending Gateway)' | 'SSLCommerz (Pending Gateway)' | 'Unpaid';
+  paymentMethod?:
+    | 'Cash'
+    | 'Bank'
+    | 'bKash'
+    | 'Nagad'
+    | 'Rocket'
+    | 'bKash (Pending Gateway)'
+    | 'Nagad (Pending Gateway)'
+    | 'SSLCommerz (Pending Gateway)'
+    | 'Unpaid';
+  trxId?: string;
+  senderPhone?: string;
+  submittedAmount?: number;
+  verificationStatus?: 'None' | 'Pending Verification' | 'Verified' | 'Rejected';
+  verifiedBy?: string;
   status: 'Paid' | 'Partial' | 'Unpaid' | 'Overdue';
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -385,6 +439,8 @@ export interface LmsResource {
   submissionStatus?: 'Open' | 'Submitted' | 'Graded';
   feedback?: string;
   quizQuestions?: QuizQuestion[];
+  durationMinutes?: number;
+  passPercent?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -523,6 +579,266 @@ export interface SectionTeacher {
   updatedAt?: unknown;
 }
 
+export interface VisitorLog {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  passCode: string;
+  visitorName: string;
+  phone: string;
+  purpose: string;
+  personToMeet: string;
+  idNumber?: string;
+  organization?: string;
+  studentRef?: string;
+  photoUrl?: string;
+  badgeNumber?: string;
+  entryDate: string;
+  checkInTime: string;
+  checkOutTime?: string;
+  status: 'Inside' | 'Checked Out';
+  remarks?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GatePass {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  passCode: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  className: string;
+  section: string;
+  guardianName: string;
+  guardianPhone: string;
+  relation: string;
+  reason: string;
+  issueDate: string;
+  exitTime: string;
+  expectedReturnTime?: string;
+  actualReturnTime?: string;
+  authorizedBy: string;
+  status: 'Approved' | 'Exited' | 'Returned' | 'Cancelled';
+  remarks?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface IssuedCertificate {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  certificateNo: string;
+  serialNo: string;
+  certificateType: 'Testimonial' | 'Transfer Certificate' | 'Studentship' | 'Character Certificate';
+  studentId: string;
+  studentCode: string;
+  studentNameBn: string;
+  studentNameEn: string;
+  guardianName: string;
+  className: string;
+  section?: string;
+  roll: number;
+  group?: string;
+  session: string;
+  gpa?: string;
+  conduct?: string;
+  reason?: string;
+  duesCleared?: boolean;
+  issueDate: string;
+  languageMode: 'bn' | 'en';
+  issuedBy: string;
+  status: 'Valid' | 'Revoked';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdmissionApplication {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  applicationNo: string;
+  academicYear: string;
+  applicantNameBn: string;
+  applicantNameEn: string;
+  targetClass: string;
+  group: 'General' | 'Science' | 'Humanities' | 'Business Studies';
+  gender: 'Male' | 'Female' | 'Other';
+  dob?: string;
+  bloodGroup?: string;
+  birthRegNo?: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelation?: string;
+  address?: string;
+  previousSchool?: string;
+  previousGpa?: string;
+  photoUrl?: string;
+  applicationFee: number;
+  paymentMethod: 'Cash' | 'bKash' | 'Nagad' | 'Bank' | 'Unpaid';
+  paymentTrxId?: string;
+  paymentStatus: 'Unpaid' | 'Pending Verification' | 'Verified';
+  examScore?: number;
+  examFullMarks?: number;
+  meritRank?: number;
+  status: 'Submitted' | 'Under Review' | 'Admit Issued' | 'Selected' | 'Waiting' | 'Enrolled' | 'Rejected';
+  assignedSection?: string;
+  assignedRoll?: number;
+  enrolledStudentId?: string;
+  appliedDate: string;
+  remarks?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SubstituteAssignment {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  date: string;
+  day: string;
+  period: string;
+  className: string;
+  section?: string;
+  subjectName: string;
+  roomNo?: string;
+  absentTeacherId?: string;
+  absentTeacherName: string;
+  substituteTeacherId?: string;
+  substituteTeacherName: string;
+  reason: 'Sick Leave' | 'Casual Leave' | 'Training' | 'Exam Duty' | 'Other';
+  status: 'Assigned' | 'Completed' | 'Cancelled';
+  notes?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StudentDiaryEntry {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  date: string;
+  entryType: 'Homework' | 'Classwork' | 'Behavior' | 'Achievement' | 'Parent Note';
+  className: string;
+  section?: string;
+  studentId?: string;
+  studentName?: string;
+  subjectName?: string;
+  title: string;
+  description: string;
+  teacherName: string;
+  behaviorCategory?:
+    | 'General'
+    | 'Discipline'
+    | 'Punctuality'
+    | 'Leadership'
+    | 'Uniform'
+    | 'Academic Effort'
+    | 'Attendance';
+  meritPoints: number;
+  guardianAcknowledged: boolean;
+  acknowledgedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface QuizAttempt {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  quizId: string;
+  quizTitle: string;
+  className: string;
+  subjectName: string;
+  studentId?: string;
+  studentName: string;
+  studentCode?: string;
+  score: number;
+  totalQuestions: number;
+  percentage: number;
+  passed: boolean;
+  timeSpentSeconds: number;
+  submittedDate: string;
+  answersSummary?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicPortalNotice {
+  id: string;
+  title: string;
+  content: string;
+  category: Notice['category'];
+  date: string;
+  authorName: string;
+}
+
+export interface PublicPortalStats {
+  totalStudents: number;
+  totalTeachers: number;
+  passRatePercent: number;
+  activeClasses: number;
+}
+
+export interface PublicPortalSnapshot {
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  nameBn: string;
+  nameEn: string;
+  eiin: string;
+  boardName?: string;
+  establishedYear?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  academicYear: string;
+  principalNameBn?: string;
+  principalNameEn?: string;
+  principalMessageBn?: string;
+  principalMessageEn?: string;
+  admissionOpen: boolean;
+  admissionDeadline?: string;
+  admissionFeeDefault?: number;
+  admissionClasses?: string[];
+  stats?: PublicPortalStats;
+  publicNotices?: PublicPortalNotice[];
+  sampleVerificationCodes?: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicVerificationDoc {
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  code: string;
+  docType: 'Certificate' | 'Fee Receipt' | 'Admission';
+  title: string;
+  holderNameBn: string;
+  holderNameEn: string;
+  className: string;
+  rollOrCode?: string;
+  issueDate: string;
+  status: string;
+  metaSummary?: string;
+  schoolNameBn: string;
+  schoolNameEn: string;
+  eiin: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SchoolDataState {
   school: School | null;
   members: SchoolMember[];
@@ -532,7 +848,13 @@ export interface SchoolDataState {
   academics: AcademicSubject[];
   routines: RoutineSlot[];
   sectionTeachers: SectionTeacher[];
+  substitutions: SubstituteAssignment[];
+  studentDiary: StudentDiaryEntry[];
   attendance: AttendanceRecord[];
+  visitors: VisitorLog[];
+  gatePasses: GatePass[];
+  certificates: IssuedCertificate[];
+  admissions: AdmissionApplication[];
   exams: Examination[];
   marks: MarkRecord[];
   fees: FeeInvoice[];
@@ -540,6 +862,7 @@ export interface SchoolDataState {
   notices: Notice[];
   messages: Message[];
   lmsResources: LmsResource[];
+  quizAttempts: QuizAttempt[];
   libraryBooks: LibraryBook[];
   bookTransactions: BookTransaction[];
   transport: TransportRoute[];

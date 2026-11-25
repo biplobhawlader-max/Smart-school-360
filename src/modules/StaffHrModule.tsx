@@ -3,13 +3,16 @@ import {
   Briefcase,
   CalendarClock,
   Check,
+  Edit3,
   Plus,
   Printer,
   Trash2,
   Wallet,
   X,
 } from 'lucide-react';
+import { UserPhotoUploader } from '../components/UserPhotoUploader';
 import { useSchool } from '../context/SchoolContext';
+import { ASSETS } from '../lib/seedData';
 import { formatBDDate, formatBDT, getTodayISO, ROLE_LABELS } from '../lib/utils';
 import { LeaveRequest, PayrollRecord, StaffMember, UserRole } from '../types';
 
@@ -17,6 +20,7 @@ export const StaffHrModule: React.FC = () => {
   const { data, language, createRecord, updateRecord, deleteRecord, logAudit, pushToast, effectiveRole } = useSchool();
   const [tab, setTab] = useState<'directory' | 'leaves' | 'payroll'>('directory');
   const [staffModal, setStaffModal] = useState(false);
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
   const [leaveModal, setLeaveModal] = useState(false);
   const [payslip, setPayslip] = useState<PayrollRecord | null>(null);
 
@@ -32,6 +36,7 @@ export const StaffHrModule: React.FC = () => {
     phone: '',
     email: '',
     baseSalary: 32000,
+    photoUrl: '',
     status: 'Active' as StaffMember['status'],
   });
 
@@ -45,20 +50,78 @@ export const StaffHrModule: React.FC = () => {
 
   const canManageHr = ['super_admin', 'principal', 'vice_principal', 'admin', 'hr_manager'].includes(effectiveRole);
 
-  const handleAddStaff = async (e: React.FormEvent) => {
+  const openCreateStaffModal = () => {
+    setEditingStaffId(null);
+    setStaffForm({
+      employeeCode: `EMP-2026-${String(data.staff.length + 1).padStart(3, '0')}`,
+      nameBn: '',
+      nameEn: '',
+      role: 'teacher',
+      department: 'Science',
+      designation: 'Assistant Teacher',
+      qualification: 'M.Sc / B.Ed',
+      experienceYears: 4,
+      phone: '',
+      email: '',
+      baseSalary: 32000,
+      photoUrl: '',
+      status: 'Active',
+    });
+    setStaffModal(true);
+  };
+
+  const openEditStaffModal = (emp: StaffMember) => {
+    setEditingStaffId(emp.id);
+    setStaffForm({
+      employeeCode: emp.employeeCode,
+      nameBn: emp.nameBn,
+      nameEn: emp.nameEn,
+      role: (emp.role as UserRole) || 'teacher',
+      department: emp.department,
+      designation: emp.designation,
+      qualification: emp.qualification || '',
+      experienceYears: emp.experienceYears ?? 0,
+      phone: emp.phone || '',
+      email: emp.email || '',
+      baseSalary: emp.baseSalary,
+      photoUrl: emp.photoUrl || '',
+      status: emp.status,
+    });
+    setStaffModal(true);
+  };
+
+  const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await createRecord('staff', {
-        ...staffForm,
+      const payload = {
+        employeeCode: staffForm.employeeCode.trim().slice(0, 40),
+        nameBn: staffForm.nameBn.trim().slice(0, 120),
+        nameEn: staffForm.nameEn.trim().slice(0, 120),
         role: staffForm.role || 'teacher',
+        department: staffForm.department.trim().slice(0, 80),
+        designation: staffForm.designation.trim().slice(0, 80),
+        qualification: staffForm.qualification.trim().slice(0, 120),
         experienceYears: Math.max(0, Math.round(Number(staffForm.experienceYears) || 0)),
+        phone: staffForm.phone.trim().slice(0, 30),
+        email: staffForm.email.trim().slice(0, 150),
         baseSalary: Math.max(0, Number(staffForm.baseSalary) || 0),
-        joiningDate: getTodayISO(),
-        assignedClasses: ['Class 9'],
-        performanceScore: 90,
-      });
-      await logAudit('ADD_STAFF', 'HR & Staff', `Added ${staffForm.nameEn} (${staffForm.employeeCode})`);
-      pushToast({ title: language === 'bn' ? 'শিক্ষক/কর্মী সফলভাবে যুক্ত হয়েছে' : 'Staff profile added', type: 'success' });
+        photoUrl: staffForm.photoUrl.trim().slice(0, 65000),
+        status: staffForm.status,
+      };
+      if (editingStaffId) {
+        await updateRecord('staff', editingStaffId, payload);
+        await logAudit('UPDATE_STAFF', 'HR & Staff', `Updated ${payload.nameEn} (${payload.employeeCode})`);
+        pushToast({ title: language === 'bn' ? 'শিক্ষক/কর্মীর তথ্য হালনাগাদ হয়েছে' : 'Staff profile updated', type: 'success' });
+      } else {
+        await createRecord('staff', {
+          ...payload,
+          joiningDate: getTodayISO(),
+          assignedClasses: ['Class 9'],
+          performanceScore: 90,
+        });
+        await logAudit('ADD_STAFF', 'HR & Staff', `Added ${payload.nameEn} (${payload.employeeCode})`);
+        pushToast({ title: language === 'bn' ? 'শিক্ষক/কর্মী সফলভাবে যুক্ত হয়েছে' : 'Staff profile added', type: 'success' });
+      }
       setStaffModal(false);
     } catch (err) {
       pushToast({ title: 'Error', message: err instanceof Error ? err.message : String(err), type: 'error' });
@@ -181,11 +244,8 @@ export const StaffHrModule: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => {
-                  setStaffForm((prev) => ({ ...prev, employeeCode: `EMP-2026-00${data.staff.length + 1}` }));
-                  setStaffModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 text-xs font-semibold"
+                onClick={openCreateStaffModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 text-xs font-semibold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {language === 'bn' ? 'নতুন শিক্ষক/কর্মী যোগ' : 'Add Teacher / Staff'}
@@ -203,15 +263,25 @@ export const StaffHrModule: React.FC = () => {
                     <th className="px-4 py-3">{language === 'bn' ? 'যোগ্যতা ও অভিজ্ঞতা' : 'Qualification'}</th>
                     <th className="px-4 py-3 text-right">{language === 'bn' ? 'মূল বেতন (BDT)' : 'Base Salary'}</th>
                     <th className="px-4 py-3 text-right">{language === 'bn' ? 'অবস্থা' : 'Status'}</th>
-                    {canManageHr && <th className="px-4 py-3 text-right">{language === 'bn' ? 'মুছুন' : 'Action'}</th>}
+                    {canManageHr && <th className="px-4 py-3 text-right">{language === 'bn' ? 'কার্যক্রম' : 'Actions'}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {data.staff.map((emp) => (
                     <tr key={emp.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900 dark:text-white">{language === 'bn' ? emp.nameBn : emp.nameEn}</p>
-                        <p className="text-xs font-mono text-slate-500">{emp.employeeCode} · {emp.phone}</p>
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={emp.photoUrl || ASSETS.teacherAvatar}
+                            alt={emp.nameEn}
+                            referrerPolicy="no-referrer"
+                            className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                          <div>
+                            <p className="font-semibold text-slate-900 dark:text-white">{language === 'bn' ? emp.nameBn : emp.nameEn}</p>
+                            <p className="text-xs font-mono text-slate-500">{emp.employeeCode} · {emp.phone}</p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
                         <p>{emp.designation}</p>
@@ -229,13 +299,24 @@ export const StaffHrModule: React.FC = () => {
                       </td>
                       {canManageHr && (
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => void deleteRecord('staff', emp.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              title={language === 'bn' ? 'সম্পাদনা' : 'Edit'}
+                              onClick={() => openEditStaffModal(emp)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/40 cursor-pointer"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              title={language === 'bn' ? 'মুছুন' : 'Delete'}
+                              onClick={() => void deleteRecord('staff', emp.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -384,17 +465,33 @@ export const StaffHrModule: React.FC = () => {
         </div>
       )}
 
-      {/* Add Staff Modal */}
+      {/* Add / Edit Staff Modal */}
       {staffModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl my-8">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {language === 'bn' ? 'নতুন শিক্ষক / কর্মী নিবন্ধন' : 'Register Teacher / Staff'}
+                {editingStaffId
+                  ? language === 'bn'
+                    ? 'শিক্ষক / কর্মীর তথ্য সম্পাদনা'
+                    : 'Edit Teacher / Staff Profile'
+                  : language === 'bn'
+                  ? 'নতুন শিক্ষক / কর্মী নিবন্ধন'
+                  : 'Register Teacher / Staff'}
               </h3>
               <button type="button" onClick={() => setStaffModal(false)}><X className="w-5 h-5 text-slate-400" /></button>
             </div>
-            <form onSubmit={handleAddStaff} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+            <form onSubmit={handleSaveStaff} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+              <div className="sm:col-span-2">
+                <UserPhotoUploader
+                  value={staffForm.photoUrl}
+                  onChange={(nextUrl) => setStaffForm((prev) => ({ ...prev, photoUrl: nextUrl }))}
+                  language={language}
+                  fallbackSrc={ASSETS.teacherAvatar}
+                  labelBn="শিক্ষক / কর্মীর ছবি"
+                  labelEn="Teacher / Staff Photo"
+                />
+              </div>
               <input required placeholder="Employee ID" value={staffForm.employeeCode} onChange={(e) => setStaffForm({ ...staffForm, employeeCode: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
               <select
                 value={staffForm.role}
@@ -439,8 +536,12 @@ export const StaffHrModule: React.FC = () => {
               <input placeholder={language === 'bn' ? 'ফোন নম্বর' : 'Phone'} value={staffForm.phone} onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
               <input required type="number" min={0} placeholder="Base Salary (BDT)" value={staffForm.baseSalary} onChange={(e) => setStaffForm({ ...staffForm, baseSalary: Number(e.target.value) })} className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
               <div className="sm:col-span-2 flex justify-end gap-2 pt-3">
-                <button type="button" onClick={() => setStaffModal(false)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold">Cancel</button>
-                <button type="submit" className="rounded-lg bg-blue-700 text-white px-5 py-2 text-xs font-semibold">Save</button>
+                <button type="button" onClick={() => setStaffModal(false)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer">
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button type="submit" className="btn-3d-orange rounded-lg px-5 py-2 text-xs font-semibold cursor-pointer">
+                  {language === 'bn' ? 'সংরক্ষণ করুন' : 'Save'}
+                </button>
               </div>
             </form>
           </div>

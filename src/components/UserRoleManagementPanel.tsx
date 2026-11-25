@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Camera,
   Check,
   Link2,
   MailPlus,
@@ -11,8 +12,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { UserPhotoUploader } from './UserPhotoUploader';
 import { useSchool } from '../context/SchoolContext';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../lib/firebase';
+import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, ROLE_LABELS } from '../lib/utils';
 import { SchoolMember, UserRole } from '../types';
 
@@ -30,6 +33,8 @@ const ALL_ROLES: UserRole[] = [
   'parent',
 ];
 
+const ADMIN_TIER_ROLES: UserRole[] = ['super_admin', 'principal', 'vice_principal', 'admin'];
+
 interface MemberDraft {
   role: UserRole;
   status: 'active' | 'inactive';
@@ -41,11 +46,18 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
     data,
     language,
     firebaseUser,
+    isSuperAdmin,
     updateMemberAccess,
+    updateMemberPhoto,
     createRoleInvite,
     deleteRoleInvite,
     pushToast,
   } = useSchool();
+
+  const assignableRoles = useMemo(
+    () => (isSuperAdmin ? ALL_ROLES : ALL_ROLES.filter((r) => !ADMIN_TIER_ROLES.includes(r))),
+    [isSuperAdmin]
+  );
 
   const [activeTab, setActiveTab] = useState<'members' | 'invites'>('members');
   const [searchQuery, setSearchQuery] = useState('');
@@ -54,6 +66,11 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
   // Draft overrides keyed by member.uid
   const [drafts, setDrafts] = useState<Record<string, MemberDraft>>({});
   const [savingUid, setSavingUid] = useState<string | null>(null);
+
+  // Member photo editor modal
+  const [photoModalMember, setPhotoModalMember] = useState<SchoolMember | null>(null);
+  const [memberPhotoDraft, setMemberPhotoDraft] = useState('');
+  const [savingPhoto, setSavingPhoto] = useState(false);
 
   // Student linking modal state
   const [linkingTarget, setLinkingTarget] = useState<
@@ -70,11 +87,13 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
     email: string;
     role: UserRole;
     linkedStudentIds: string[];
+    photoUrl: string;
   }>({
     name: '',
     email: '',
     role: 'teacher',
     linkedStudentIds: [],
+    photoUrl: '',
   });
   const [creatingInvite, setCreatingInvite] = useState(false);
 
@@ -221,7 +240,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
             : `${inviteForm.email.trim().toLowerCase()} will automatically receive the ${ROLE_LABELS[inviteForm.role].en} role on Google sign-in.`,
         type: 'success',
       });
-      setInviteForm({ name: '', email: '', role: 'teacher', linkedStudentIds: [] });
+      setInviteForm({ name: '', email: '', role: 'teacher', linkedStudentIds: [], photoUrl: '' });
     } catch (err) {
       pushToast({
         title: language === 'bn' ? 'আমন্ত্রণ তৈরি করা যায়নি' : 'Could not create invite',
@@ -230,6 +249,30 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
       });
     } finally {
       setCreatingInvite(false);
+    }
+  };
+
+  const handleSaveMemberPhoto = async () => {
+    if (!photoModalMember || !canEdit) return;
+    setSavingPhoto(true);
+    try {
+      await updateMemberPhoto(photoModalMember, memberPhotoDraft);
+      pushToast({
+        title:
+          language === 'bn'
+            ? `${photoModalMember.name}-এর ছবি হালনাগাদ হয়েছে`
+            : `Updated photo for ${photoModalMember.name}`,
+        type: 'success',
+      });
+      setPhotoModalMember(null);
+    } catch (err) {
+      pushToast({
+        title: language === 'bn' ? 'ছবি সংরক্ষণ ব্যর্থ হয়েছে' : 'Failed to save photo',
+        message: err instanceof Error ? err.message : String(err),
+        type: 'error',
+      });
+    } finally {
+      setSavingPhoto(false);
     }
   };
 
@@ -436,6 +479,8 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                     const draft = getDraft(member);
                     const isBootstrapRow =
                       member.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+                    const isAdminTierRow = ADMIN_TIER_ROLES.includes(member.role);
+                    const isLockedRow = isBootstrapRow || (!isSuperAdmin && isAdminTierRow);
                     const isCurrentUser = firebaseUser?.uid === member.uid;
                     const dirty = hasUnsavedChanges(member);
                     const isFamilyRole = draft.role === 'parent' || draft.role === 'student';
@@ -447,34 +492,66 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                         className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors"
                       >
                         <td className="py-3 pr-4">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            {member.name}
-                            {isCurrentUser && (
-                              <span className="ml-1.5 text-[11px] font-normal text-blue-700 dark:text-blue-400">
-                                · {language === 'bn' ? 'আপনি' : 'You'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                            {member.email}
-                            {isBootstrapRow && (
-                              <span className="ml-1.5 font-sans text-slate-500">
-                                · {language === 'bn' ? 'মূল অ্যাডমিন' : 'Root Admin'}
-                              </span>
-                            )}
+                          <div className="flex items-center gap-3">
+                            <div className="relative shrink-0">
+                              <img
+                                src={
+                                  member.photoUrl ||
+                                  (member.role === 'student'
+                                    ? ASSETS.studentAvatar
+                                    : member.role === 'principal' || member.role === 'super_admin'
+                                    ? ASSETS.principalAvatar
+                                    : ASSETS.teacherAvatar)
+                                }
+                                alt={member.name}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                              />
+                              {canEdit && !isLockedRow && (
+                                <button
+                                  type="button"
+                                  title={language === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Update photo'}
+                                  onClick={() => {
+                                    setPhotoModalMember(member);
+                                    setMemberPhotoDraft(member.photoUrl || '');
+                                  }}
+                                  className="absolute -bottom-1 -right-1 w-5 h-5 rounded-md bg-orange-600 hover:bg-orange-500 text-white flex items-center justify-center shadow-sm cursor-pointer"
+                                >
+                                  <Camera className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 dark:text-white">
+                                {member.name}
+                                {isCurrentUser && (
+                                  <span className="ml-1.5 text-[11px] font-normal text-blue-700 dark:text-blue-400">
+                                    · {language === 'bn' ? 'আপনি' : 'You'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                                {member.email}
+                                {isBootstrapRow && (
+                                  <span className="ml-1.5 font-sans text-slate-500">
+                                    · {language === 'bn' ? 'মূল অ্যাডমিন' : 'Root Admin'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
 
                         <td className="py-3 px-3">
                           <select
-                            disabled={!canEdit || isBootstrapRow || isSaving}
+                            disabled={!canEdit || isLockedRow || isSaving}
                             value={draft.role}
                             onChange={(e) =>
                               setMemberDraft(member, { role: e.target.value as UserRole })
                             }
                             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 disabled:opacity-60"
                           >
-                            {ALL_ROLES.map((r) => (
+                            {(isLockedRow ? ALL_ROLES : assignableRoles).map((r) => (
                               <option key={r} value={r}>
                                 {ROLE_LABELS[r][language]}
                               </option>
@@ -484,7 +561,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
 
                         <td className="py-3 px-3">
                           <select
-                            disabled={!canEdit || isBootstrapRow || isSaving}
+                            disabled={!canEdit || isLockedRow || isSaving}
                             value={draft.status}
                             onChange={(e) =>
                               setMemberDraft(member, {
@@ -550,10 +627,16 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                         </td>
 
                         <td className="py-3 pl-3 text-right">
-                          {isBootstrapRow ? (
+                          {isLockedRow ? (
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                              {language === 'bn' ? 'সুরক্ষিত' : 'Protected'}
+                              <ShieldCheck className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
+                              {isBootstrapRow
+                                ? language === 'bn'
+                                  ? 'সুরক্ষিত'
+                                  : 'Protected'
+                                : language === 'bn'
+                                ? 'সুপার অ্যাডমিন নিয়ন্ত্রিত'
+                                : 'Super Admin Only'}
                             </span>
                           ) : canEdit ? (
                             <button
@@ -623,6 +706,23 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                 </div>
               </div>
 
+              <UserPhotoUploader
+                value={inviteForm.photoUrl}
+                onChange={(nextUrl) => setInviteForm((prev) => ({ ...prev, photoUrl: nextUrl }))}
+                language={language}
+                fallbackSrc={
+                  inviteForm.role === 'student'
+                    ? ASSETS.studentAvatar
+                    : inviteForm.role === 'principal' || inviteForm.role === 'super_admin'
+                    ? ASSETS.principalAvatar
+                    : ASSETS.teacherAvatar
+                }
+                labelBn="নতুন ইউজারের ছবি (ঐচ্ছিক)"
+                labelEn="New User Photo (Optional)"
+                disabled={creatingInvite}
+                compact
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div>
                   <label className="font-semibold text-slate-600 dark:text-slate-300">
@@ -660,7 +760,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100"
                   >
-                    {ALL_ROLES.map((r) => (
+                    {assignableRoles.map((r) => (
                       <option key={r} value={r}>
                         {ROLE_LABELS[r][language]}
                       </option>
@@ -714,14 +814,28 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                   key={invite.id}
                   className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
-                  <div>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {invite.name}
-                      <span className="mx-1.5 text-slate-400">·</span>
-                      <span className="font-mono font-normal text-slate-600 dark:text-slate-300">
-                        {invite.email}
-                      </span>
-                    </div>
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={
+                        invite.photoUrl ||
+                        (invite.role === 'student'
+                          ? ASSETS.studentAvatar
+                          : invite.role === 'principal' || invite.role === 'super_admin'
+                          ? ASSETS.principalAvatar
+                          : ASSETS.teacherAvatar)
+                      }
+                      alt={invite.name}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {invite.name}
+                        <span className="mx-1.5 text-slate-400">·</span>
+                        <span className="font-mono font-normal text-slate-600 dark:text-slate-300">
+                          {invite.email}
+                        </span>
+                      </div>
                     <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                       <span>{ROLE_LABELS[invite.role][language]}</span>
                       <span className="mx-1.5">·</span>
@@ -752,9 +866,10 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                           </>
                         )}
                     </div>
+                    </div>
                   </div>
 
-                  {canEdit && (
+                  {canEdit && (isSuperAdmin || !ADMIN_TIER_ROLES.includes(invite.role)) && (
                     <button
                       type="button"
                       onClick={() => void handleDeleteInvite(invite.id)}
@@ -886,6 +1001,74 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                 className="rounded-lg bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 font-semibold cursor-pointer"
               >
                 {language === 'bn' ? 'সম্পন্ন' : 'Done'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MEMBER PHOTO UPDATE MODAL */}
+      {photoModalMember && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {language === 'bn' ? 'ইউজারের ছবি পরিবর্তন' : 'Update User Photo'}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {photoModalMember.name} · <span className="font-mono">{photoModalMember.email}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoModalMember(null)}
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <UserPhotoUploader
+              value={memberPhotoDraft}
+              onChange={setMemberPhotoDraft}
+              language={language}
+              fallbackSrc={
+                photoModalMember.role === 'student'
+                  ? ASSETS.studentAvatar
+                  : photoModalMember.role === 'principal' || photoModalMember.role === 'super_admin'
+                  ? ASSETS.principalAvatar
+                  : ASSETS.teacherAvatar
+              }
+              labelBn="প্রোফাইল ছবি নির্বাচন করুন"
+              labelEn="Choose Profile Photo"
+              disabled={savingPhoto}
+            />
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setPhotoModalMember(null)}
+                className="rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                {language === 'bn' ? 'বাতিল' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={savingPhoto}
+                onClick={() => void handleSaveMemberPhoto()}
+                className="btn-3d-orange rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                {savingPhoto
+                  ? language === 'bn'
+                    ? 'সংরক্ষণ হচ্ছে...'
+                    : 'Saving...'
+                  : language === 'bn'
+                  ? 'ছবি সংরক্ষণ'
+                  : 'Save Photo'}
               </button>
             </div>
           </div>

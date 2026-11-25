@@ -25,6 +25,7 @@ import {
 import { useSchool } from '../context/SchoolContext';
 import { MonthlyFinanceBarCard } from '../components/MonthlyFinanceBarCard';
 import { PerformanceOverviewCard } from '../components/PerformanceOverviewCard';
+import { TodayCommandCenter } from '../components/TodayCommandCenter';
 import { ASSETS } from '../lib/seedData';
 import {
   CLASS_BN,
@@ -299,6 +300,8 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </div>
 
+        <TodayCommandCenter onNavigate={onNavigate} selectedChild={child} />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
             label={language === 'bn' ? 'সর্বশেষ উপস্থিতি' : 'Latest Attendance'}
@@ -462,6 +465,8 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </div>
 
+        <TodayCommandCenter onNavigate={onNavigate} />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard label={language === 'bn' ? 'নির্ধারিত বিষয়' : 'Assigned Subjects'} value={formatNumber(data.academics.length, language)} sub="NCTB Curriculum" icon={BookOpen} />
           <StatCard label={language === 'bn' ? 'আজকের উপস্থিতি হার' : "Today's Attendance"} value={`${attendancePct}%`} sub={`${presentCount}/${todayStudentAtt.length || activeStudents.length}`} icon={ClipboardCheck} />
@@ -530,6 +535,12 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
         ? data.students.find((s) => linkedIds.includes(s.id))
         : undefined) || data.students[0];
     const stMarks = st ? data.marks.filter((m) => m.studentId === st.id) : [];
+    const stAtt = st
+      ? data.attendance.filter((a) => a.targetType === 'student' && a.targetId === st.id)
+      : [];
+    const stPresentCount = stAtt.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+    const stAttRate =
+      stAtt.length > 0 ? `${Math.round((stPresentCount / stAtt.length) * 100)}%` : '—';
     const stClassTeacher = st
       ? data.sectionTeachers.find(
           (sec) => sec.className === st.className && sec.section === st.section
@@ -586,8 +597,21 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           </div>
         </div>
 
+        <TodayCommandCenter onNavigate={onNavigate} selectedChild={st} />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard label={language === 'bn' ? 'উপস্থিতির হার' : 'Attendance Rate'} value="94%" sub={language === 'bn' ? 'চলতি মাস' : 'This month'} icon={CheckCircle2} />
+          <StatCard
+            label={language === 'bn' ? 'উপস্থিতির হার' : 'Attendance Rate'}
+            value={stAttRate}
+            sub={
+              stAtt.length > 0
+                ? `${formatNumber(stPresentCount, language)}/${formatNumber(stAtt.length, language)} ${language === 'bn' ? 'দিন' : 'days'}`
+                : language === 'bn'
+                ? 'চলতি শিক্ষাবর্ষ'
+                : 'Current session'
+            }
+            icon={CheckCircle2}
+          />
           <StatCard label={language === 'bn' ? 'ডিজিটাল নোটস ও কুইজ' : 'Study Materials'} value={formatNumber(data.lmsResources.length, language)} sub={language === 'bn' ? 'ডাউনলোডের জন্য প্রস্তুত' : 'Ready to study'} icon={BookOpen} />
           <StatCard label={language === 'bn' ? 'প্রকাশিত ফলাফল' : 'Graded Subjects'} value={formatNumber(stMarks.length, language)} sub={language === 'bn' ? 'অর্ধবার্ষিক ২০২৬' : 'Half-Yearly 2026'} icon={GraduationCap} />
           <StatCard label={language === 'bn' ? 'আসন্ন পরীক্ষা' : 'Upcoming Exams'} value={formatNumber(data.exams.filter((e) => e.status !== 'Published').length, language)} sub={language === 'bn' ? 'প্রস্তুতি নিন' : 'Prepare ahead'} icon={Calendar} />
@@ -628,10 +652,10 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="flex items-center gap-4">
           <img
-            src={ASSETS.principalAvatar}
+            src="/assets/aistudio/839765916_1719514282486012_1446395121370130060_n-removebg-preview_8f3bcc38.png"
             alt="School leadership"
             referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-800 hidden sm:block"
+            className="w-12 h-12 rounded-xl object-cover object-top bg-orange-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 hidden sm:block"
           />
           <div>
             <p className="text-xs font-semibold text-orange-600 dark:text-orange-400">
@@ -677,6 +701,9 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
           </button>
         </div>
       </div>
+
+      {/* Role-Aware Today's Command Center */}
+      <TodayCommandCenter onNavigate={onNavigate} />
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

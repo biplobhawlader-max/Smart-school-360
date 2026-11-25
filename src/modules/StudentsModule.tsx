@@ -22,6 +22,7 @@ import {
   getTodayISO,
   SECTIONS_LIST,
 } from '../lib/utils';
+import { UserPhotoUploader } from '../components/UserPhotoUploader';
 import { Student } from '../types';
 
 const emptyStudentForm = {
@@ -40,6 +41,7 @@ const emptyStudentForm = {
   guardianRelation: 'Father',
   address: '',
   previousSchool: '',
+  photoUrl: '',
   status: 'Active' as Student['status'],
   admissionDate: getTodayISO(),
 };
@@ -103,6 +105,7 @@ export const StudentsModule: React.FC = () => {
       guardianRelation: st.guardianRelation || 'Father',
       address: st.address || '',
       previousSchool: st.previousSchool || '',
+      photoUrl: st.photoUrl || '',
       status: st.status,
       admissionDate: st.admissionDate || getTodayISO(),
     });
@@ -141,7 +144,7 @@ export const StudentsModule: React.FC = () => {
         guardianRelation: form.guardianRelation.slice(0, 40),
         address: form.address.trim().slice(0, 250),
         previousSchool: form.previousSchool.trim().slice(0, 150),
-        photoUrl: '',
+        photoUrl: form.photoUrl.trim().slice(0, 65000),
         status: form.status,
         admissionDate: form.admissionDate.slice(0, 30),
       };
@@ -435,6 +438,17 @@ export const StudentsModule: React.FC = () => {
               </button>
             </div>
             <form onSubmit={handleSave} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <UserPhotoUploader
+                  value={form.photoUrl}
+                  onChange={(nextUrl) => setForm((prev) => ({ ...prev, photoUrl: nextUrl }))}
+                  language={language}
+                  fallbackSrc={ASSETS.studentAvatar}
+                  labelBn="শিক্ষার্থীর ছবি (আইডি কার্ড ও প্রোফাইলের জন্য)"
+                  labelEn="Student Photo (for ID Card & Profile)"
+                  disabled={saving}
+                />
+              </div>
               <Field label={language === 'bn' ? 'শিক্ষার্থী আইডি (Unique)' : 'Student ID'}>
                 <input required value={form.studentCode} onChange={(e) => setForm({ ...form, studentCode: e.target.value })} className="input-std font-mono" />
               </Field>

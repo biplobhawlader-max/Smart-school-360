@@ -147,12 +147,40 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
   const [cameraError, setCameraError] = useState<string>('');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoAdvanceStudent, setAutoAdvanceStudent] = useState(true);
+  const [gateMode, setGateMode] = useState<'checkin' | 'checkout'>('checkin');
+  const [lateCutoff, setLateCutoff] = useState<string>(() => {
+    try {
+      return localStorage.getItem('ss360_late_cutoff') || '08:15';
+    } catch {
+      return '08:15';
+    }
+  });
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
   const [verifying, setVerifying] = useState(false);
   const [decodedPreview, setDecodedPreview] = useState<DecodedTokenPreview | null>(null);
   const [feedback, setFeedback] = useState<ScanFeedback | null>(null);
   const [flashVisible, setFlashVisible] = useState(false);
   const [recentScans, setRecentScans] = useState<ScanFeedback[]>([]);
+
+  const handleCutoffChange = (val: string) => {
+    setLateCutoff(val);
+    try {
+      localStorage.setItem('ss360_late_cutoff', val);
+    } catch {
+      // ignore
+    }
+  };
+
+  const isAfterCutoff = useCallback((): boolean => {
+    const [hStr, mStr] = lateCutoff.split(':');
+    const cutoffMinutes = (Number(hStr) || 8) * 60 + (Number(mStr) || 15);
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    return currentMinutes > cutoffMinutes;
+  }, [lateCutoff]);
+
+  const formatShortTime = () =>
+    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
   const canMark = ['super_admin', 'principal', 'vice_principal', 'admin', 'teacher', 'hr_manager'].includes(
     effectiveRole
@@ -232,7 +260,7 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
       const trimmed = rawText.trim();
       if (!trimmed || processingRef.current) return;
 
-      const dedupScanKey = `${trimmed}::${selectedStudentId}`;
+      const dedupScanKey = `${trimmed}::${selectedStudentId}::${gateMode}`;
       const now = Date.now();
       if (
         lastScanKeyRef.current.key === dedupScanKey &&
@@ -364,11 +392,14 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
           const verifiedDate = body.receipt.date || targetDate;
           const docId = `att_${verifiedDate}_${student.id}`.replace(/[^a-zA-Z0-9_-]/g, '');
           const remarks = `Camera-scanned QR (${body.receipt.receiptId})`;
+          const nowTime = formatShortTime();
+          const computedStatus: AttendanceRecord['status'] = isAfterCutoff() ? 'Late' : 'Present';
 
           if (existingCloudRec) {
             await updateRecord('attendance', existingCloudRec.id, {
-              status: 'Present',
+              status: computedStatus,
               method: 'QR',
+              checkInTime: existingCloudRec.checkInTime || nowTime,
               remarks,
             });
           } else {
@@ -382,8 +413,9 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
                 targetName: student.nameBn,
                 className: student.className,
                 section: student.section,
-                status: 'Present',
+                status: computedStatus,
                 method: 'QR',
+                checkInTime: nowTime,
                 remarks,
               },
               docId
@@ -441,12 +473,58 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
             return;
           }
 
+          const nowTime = formatShortTime();
           const existingRec = data.attendance.find(
             (a) =>
               a.date === selectedDate &&
               a.targetType === 'student' &&
               a.targetId === matchedStudent.id
           );
+
+          if (gateMode === 'checkout') {
+            if (!existingRec) {
+              triggerFeedback({
+                status: 'error',
+                title: language === 'bn' ? 'চেক-ইন পাওয়া যায়নি' : 'No Check-In Record Found',
+                detail:
+                  language === 'bn'
+                    ? `${matchedStudent.nameBn} আজ চেক-ইন করেনি। প্রথমে প্রবেশ (Check-In) স্ক্যান করুন।`
+                    : `${matchedStudent.nameEn} has not checked in today yet.`,
+                studentName: language === 'bn' ? matchedStudent.nameBn : matchedStudent.nameEn,
+                scannedAt: scannedTimeLabel,
+              });
+              return;
+            }
+            if (existingRec.checkOutTime) {
+              triggerFeedback({
+                status: 'duplicate',
+                title:
+                  language === 'bn'
+                    ? `ইতিমধ্যে প্রস্থান রেকর্ড হয়েছে — ${matchedStudent.nameBn}`
+                    : `Already Checked Out — ${matchedStudent.nameEn}`,
+                detail: `OUT: ${existingRec.checkOutTime}`,
+                studentName: language === 'bn' ? matchedStudent.nameBn : matchedStudent.nameEn,
+                scannedAt: scannedTimeLabel,
+              });
+              return;
+            }
+            await updateRecord('attendance', existingRec.id, {
+              checkOutTime: nowTime,
+              remarks: `QR Gate Check-Out (${nowTime})`,
+            });
+            triggerFeedback({
+              status: 'success',
+              title:
+                language === 'bn'
+                  ? `প্রস্থান (Check-Out) সম্পন্ন — ${matchedStudent.nameBn}`
+                  : `Gate Check-Out — ${matchedStudent.nameEn}`,
+              detail: `${matchedStudent.studentCode} · IN: ${existingRec.checkInTime || '—'} · OUT: ${nowTime}`,
+              studentName: language === 'bn' ? matchedStudent.nameBn : matchedStudent.nameEn,
+              scannedAt: scannedTimeLabel,
+            });
+            return;
+          }
+
           if (existingRec && (existingRec.status === 'Present' || existingRec.status === 'Late')) {
             triggerFeedback({
               status: 'duplicate',
@@ -456,20 +534,25 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
                   : `Already Present — ${matchedStudent.nameEn}`,
               detail:
                 language === 'bn'
-                  ? `${matchedStudent.studentCode} আজকের হাজিরায় ইতিমধ্যে যুক্ত আছে।`
-                  : `${matchedStudent.studentCode} is already marked ${existingRec.status} today.`,
+                  ? `${matchedStudent.studentCode} আজকের হাজিরায় ইতিমধ্যে যুক্ত আছে (${existingRec.checkInTime || existingRec.status})।`
+                  : `${matchedStudent.studentCode} is already marked ${existingRec.status} today (${existingRec.checkInTime || 'recorded'}).`,
               studentName: language === 'bn' ? matchedStudent.nameBn : matchedStudent.nameEn,
               scannedAt: scannedTimeLabel,
             });
             return;
           }
 
+          const computedStatus: AttendanceRecord['status'] = isAfterCutoff() ? 'Late' : 'Present';
           const docId = `att_${selectedDate}_${matchedStudent.id}`.replace(/[^a-zA-Z0-9_-]/g, '');
           if (existingRec) {
             await updateRecord('attendance', existingRec.id, {
-              status: 'Present',
+              status: computedStatus,
               method: 'QR',
-              remarks: 'Camera-scanned Student ID QR',
+              checkInTime: nowTime,
+              remarks:
+                computedStatus === 'Late'
+                  ? `QR Gate Late Check-In (${nowTime})`
+                  : `QR Student ID Check-In (${nowTime})`,
             });
           } else {
             await createRecord(
@@ -482,9 +565,13 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
                 targetName: matchedStudent.nameBn,
                 className: matchedStudent.className,
                 section: matchedStudent.section,
-                status: 'Present',
+                status: computedStatus,
                 method: 'QR',
-                remarks: 'Camera-scanned Student ID QR',
+                checkInTime: nowTime,
+                remarks:
+                  computedStatus === 'Late'
+                    ? `QR Gate Late Check-In (${nowTime})`
+                    : `QR Student ID Check-In (${nowTime})`,
               },
               docId
             );
@@ -494,20 +581,160 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
             status: 'success',
             title:
               language === 'bn'
-                ? `আইডি কার্ড স্ক্যান সফল — ${matchedStudent.nameBn}`
-                : `ID Card Scanned — ${matchedStudent.nameEn}`,
-            detail: `${matchedStudent.studentCode} · ${matchedStudent.className} · ${formatBDDate(selectedDate, language)}`,
+                ? `${computedStatus === 'Late' ? 'বিলম্বে প্রবেশ' : 'আইডি কার্ড স্ক্যান সফল'} — ${matchedStudent.nameBn}`
+                : `${computedStatus === 'Late' ? 'Late Check-In' : 'ID Card Scanned'} — ${matchedStudent.nameEn}`,
+            detail: `${matchedStudent.studentCode} · ${matchedStudent.className} · IN: ${nowTime}`,
             studentName: language === 'bn' ? matchedStudent.nameBn : matchedStudent.nameEn,
             scannedAt: scannedTimeLabel,
           });
           pushToast({
             title:
               language === 'bn'
-                ? `উপস্থিতি রেকর্ড হয়েছে: ${matchedStudent.nameBn}`
-                : `Attendance Recorded: ${matchedStudent.nameEn}`,
-            type: 'success',
+                ? `উপস্থিতি রেকর্ড হয়েছে (${computedStatus === 'Late' ? 'বিলম্ব' : 'উপস্থিত'}): ${matchedStudent.nameBn}`
+                : `${computedStatus} Recorded: ${matchedStudent.nameEn}`,
+            message: `IN: ${nowTime}`,
+            type: computedStatus === 'Late' ? 'warning' : 'success',
           });
           return;
+        }
+
+        // Case 3: Direct Staff/Teacher ID Card QR Code (matches employeeCode)
+        const matchedStaff = data.staff.find(
+          (emp) => emp.employeeCode.toLowerCase() === trimmed.toLowerCase()
+        );
+        if (matchedStaff) {
+          setDecodedPreview(null);
+          if (!canMark) {
+            triggerFeedback({
+              status: 'error',
+              title: language === 'bn' ? 'অনুমতি নেই' : 'Permission Required',
+              detail: language === 'bn' ? 'স্টাফ হাজিরার জন্য অনুমতি প্রয়োজন।' : 'Staff permission required.',
+              scannedAt: scannedTimeLabel,
+            });
+            return;
+          }
+          const nowTime = formatShortTime();
+          const existingStaffRec = data.attendance.find(
+            (a) =>
+              a.date === selectedDate &&
+              a.targetType === 'staff' &&
+              a.targetId === matchedStaff.id
+          );
+
+          if (gateMode === 'checkout') {
+            if (!existingStaffRec) {
+              triggerFeedback({
+                status: 'error',
+                title: language === 'bn' ? 'চেক-ইন পাওয়া যায়নি' : 'No Staff Check-In Found',
+                detail: `${matchedStaff.employeeCode} · ${matchedStaff.nameEn}`,
+                scannedAt: scannedTimeLabel,
+              });
+              return;
+            }
+            await updateRecord('attendance', existingStaffRec.id, {
+              checkOutTime: nowTime,
+              remarks: `Staff QR Check-Out (${nowTime})`,
+            });
+            triggerFeedback({
+              status: 'success',
+              title:
+                language === 'bn'
+                  ? `শিক্ষক/কর্মী প্রস্থান — ${matchedStaff.nameBn}`
+                  : `Staff Check-Out — ${matchedStaff.nameEn}`,
+              detail: `${matchedStaff.employeeCode} · OUT: ${nowTime}`,
+              studentName: language === 'bn' ? matchedStaff.nameBn : matchedStaff.nameEn,
+              scannedAt: scannedTimeLabel,
+            });
+            return;
+          }
+
+          const computedStatus: AttendanceRecord['status'] = isAfterCutoff() ? 'Late' : 'Present';
+          const docId = `att_${selectedDate}_${matchedStaff.id}`.replace(/[^a-zA-Z0-9_-]/g, '');
+          if (existingStaffRec) {
+            await updateRecord('attendance', existingStaffRec.id, {
+              status: computedStatus,
+              method: 'QR',
+              checkInTime: existingStaffRec.checkInTime || nowTime,
+              remarks: `Staff QR Check-In (${nowTime})`,
+            });
+          } else {
+            await createRecord(
+              'attendance',
+              {
+                date: selectedDate,
+                targetType: 'staff',
+                targetId: matchedStaff.id,
+                targetCode: matchedStaff.employeeCode,
+                targetName: matchedStaff.nameBn,
+                className: matchedStaff.department,
+                section: 'Staff',
+                status: computedStatus,
+                method: 'QR',
+                checkInTime: nowTime,
+                remarks: `Staff QR Check-In (${nowTime})`,
+              },
+              docId
+            );
+          }
+
+          triggerFeedback({
+            status: 'success',
+            title:
+              language === 'bn'
+                ? `শিক্ষক/কর্মী চেক-ইন — ${matchedStaff.nameBn}`
+                : `Staff ID Scanned — ${matchedStaff.nameEn}`,
+            detail: `${matchedStaff.employeeCode} · ${matchedStaff.designation} · IN: ${nowTime}`,
+            studentName: language === 'bn' ? matchedStaff.nameBn : matchedStaff.nameEn,
+            scannedAt: scannedTimeLabel,
+          });
+          return;
+        }
+
+        // Case 4: Digital Early-Leave Gate Pass QR Verification (PASS:...)
+        if (trimmed.startsWith('PASS:')) {
+          const code = trimmed.slice('PASS:'.length).trim();
+          const pass = data.gatePasses.find((p) => p.passCode === code);
+          if (pass) {
+            if (canMark && pass.status === 'Approved') {
+              await updateRecord('gate_passes', pass.id, { status: 'Exited' });
+            }
+            triggerFeedback({
+              status: 'success',
+              title:
+                language === 'bn'
+                  ? `গেট পাস যাচাই সফল — ${pass.studentName}`
+                  : `Gate Pass Verified — ${pass.studentName}`,
+              detail: `${pass.passCode} · ${language === 'bn' ? 'অভিভাবক:' : 'Guardian:'} ${pass.guardianName} (${pass.relation})`,
+              receiptId: pass.passCode,
+              scannedAt: scannedTimeLabel,
+            });
+            return;
+          }
+        }
+
+        // Case 5: Visitor Entry Pass QR Verification (VIS:...)
+        if (trimmed.startsWith('VIS:')) {
+          const code = trimmed.slice('VIS:'.length).trim();
+          const vis = data.visitors.find((v) => v.passCode === code);
+          if (vis) {
+            if (canMark && vis.status === 'Inside' && gateMode === 'checkout') {
+              await updateRecord('visitors', vis.id, {
+                status: 'Checked Out',
+                checkOutTime: formatShortTime(),
+              });
+            }
+            triggerFeedback({
+              status: 'success',
+              title:
+                language === 'bn'
+                  ? `ভিজিটর পাস যাচাই — ${vis.visitorName}`
+                  : `Visitor Pass Verified — ${vis.visitorName}`,
+              detail: `${vis.passCode} · ${vis.purpose} · ${vis.personToMeet}`,
+              receiptId: vis.passCode,
+              scannedAt: scannedTimeLabel,
+            });
+            return;
+          }
         }
 
         // Unrecognized QR content
@@ -518,8 +745,8 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
             language === 'bn' ? 'অচেনা QR কোড' : 'Unrecognized QR Code',
           detail:
             language === 'bn'
-              ? 'দৈনিক উপস্থিতি QR কোড (SS360QR) অথবা শিক্ষার্থীর আইডি QR স্ক্যান করুন।'
-              : 'Please scan a valid Daily Attendance QR code or Student ID QR code.',
+              ? 'শিক্ষার্থী/শিক্ষক আইডি কার্ড, দৈনিক QR অথবা ভিজিটর/গেট পাস QR স্ক্যান করুন।'
+              : 'Please scan a Student/Staff ID QR, Daily QR, Visitor Pass, or Gate Pass QR.',
           scannedAt: scannedTimeLabel,
         });
       } catch (err) {
@@ -536,14 +763,19 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
     },
     [
       selectedStudentId,
+      gateMode,
       language,
       firebaseUser,
       eligibleStudents,
       data.students,
+      data.staff,
       data.attendance,
+      data.gatePasses,
+      data.visitors,
       selectedDate,
       schoolId,
       canMark,
+      isAfterCutoff,
       createRecord,
       updateRecord,
       logAudit,
@@ -727,16 +959,51 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-200/70 dark:border-slate-800">
         <div>
           <h3 className="font-display text-base font-bold text-slate-950 dark:text-white">
-            {language === 'bn' ? 'লাইভ ক্যামেরা QR স্ক্যানার' : 'Live Camera QR Scanner'}
+            {language === 'bn' ? 'লাইভ ক্যামেরা QR ও গেট পাস স্ক্যানার' : 'Live Camera QR & Gate Pass Scanner'}
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
             {language === 'bn'
-              ? 'দৈনিক উপস্থিতি QR কোড ক্যামেরায় স্ক্যান করুন · তাৎক্ষণিক সার্ভার যাচাইকরণ ও ক্লাউড সিঙ্ক'
-              : 'Scan daily attendance QR codes with your camera · Instant server verification & Cloud Firestore sync'}
+              ? 'শিক্ষার্থী/শিক্ষক আইডি কার্ড, দৈনিক QR, ভিজিটর ও গেট পাস স্ক্যান করুন · ইন/আউট টাইম ও বিলম্ব শনাক্তকরণ'
+              : 'Scan Student/Staff ID cards, Daily QR, Visitor & Gate Passes · Auto In/Out time & late cutoff detection'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/80">
+            <button
+              type="button"
+              onClick={() => setGateMode('checkin')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                gateMode === 'checkin'
+                  ? 'btn-3d-orange'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {language === 'bn' ? 'প্রবেশ (In)' : 'Check-In'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setGateMode('checkout')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                gateMode === 'checkout'
+                  ? 'btn-3d-orange'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {language === 'bn' ? 'প্রস্থান (Out)' : 'Check-Out'}
+            </button>
+          </div>
+
+          <label className="inline-flex items-center gap-1.5 rounded-lg glass-control px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200">
+            <span className="font-semibold text-[11px]">{language === 'bn' ? 'বিলম্ব:' : 'Late:'}</span>
+            <input
+              type="time"
+              value={lateCutoff}
+              onChange={(e) => handleCutoffChange(e.target.value)}
+              className="bg-transparent font-mono text-xs focus:outline-none"
+            />
+          </label>
+
           <button
             type="button"
             onClick={() => setSoundEnabled((prev) => !prev)}
@@ -755,7 +1022,7 @@ export const QrAttendanceScanner: React.FC<QrAttendanceScannerProps> = ({
           <button
             type="button"
             onClick={onOpenDailyQrModal}
-            className="inline-flex items-center gap-1.5 rounded-lg glass-control px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg glass-control px-3 py-2 text-xs font-semibold text-orange-700 dark:text-orange-300 cursor-pointer whitespace-nowrap shrink-0"
           >
             <QrCode className="w-3.5 h-3.5" />
             {language === 'bn' ? 'দৈনিক QR দেখুন' : 'Show Daily QR'}

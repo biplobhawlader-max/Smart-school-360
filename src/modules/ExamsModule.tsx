@@ -1050,8 +1050,24 @@ export const ExamsModule: React.FC = () => {
             </div>
             <div className="print-surface rounded-xl border border-slate-300 bg-white text-slate-900 p-6 space-y-5">
               <div className="text-center border-b border-slate-200 pb-4">
+                {data.school?.branding?.logoDataUrl && (
+                  <img
+                    src={data.school.branding.logoDataUrl}
+                    alt="School emblem"
+                    referrerPolicy="no-referrer"
+                    className="w-14 h-14 mx-auto mb-2 object-contain"
+                  />
+                )}
                 <h2 className="font-display text-xl font-bold text-blue-900">{data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}</h2>
-                <p className="text-xs text-slate-600">{data.school?.nameEn || 'The Dhaka Academy High School'} · {data.school?.eiin}</p>
+                <p className="text-xs text-slate-600">
+                  {data.school?.nameEn || 'The Dhaka Academy High School'} · {data.school?.eiin}
+                  {data.school?.branding?.establishedYear ? ` · Est. ${data.school.branding.establishedYear}` : ''}
+                </p>
+                {(data.school?.branding?.schoolMottoBn || data.school?.branding?.schoolMottoEn) && (
+                  <p className="text-[11px] italic text-slate-500 mt-0.5">
+                    “{language === 'bn' ? data.school.branding.schoolMottoBn : data.school.branding.schoolMottoEn}”
+                  </p>
+                )}
                 <p className="mt-1.5 text-sm font-bold tracking-wide uppercase text-slate-800">
                   Academic Transcript / Progress Report ({data.school?.academicYear || '2026'})
                 </p>
@@ -1178,9 +1194,10 @@ export const ExamsModule: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-3 gap-4 pt-8 text-center text-[11px] text-slate-600">
+                    <div className="grid grid-cols-3 gap-4 pt-6 items-end text-center text-[11px] text-slate-600">
                       {examConfig.reportCard.showClassTeacherSign ? (
                         <div>
+                          <div className="h-10" />
                           <div className="border-t border-slate-400 pt-1.5 font-semibold">
                             {language === 'bn' ? 'শ্রেণি শিক্ষক' : 'Class Teacher'}
                           </div>
@@ -1190,6 +1207,7 @@ export const ExamsModule: React.FC = () => {
                       )}
                       {examConfig.reportCard.showVicePrincipalSign ? (
                         <div>
+                          <div className="h-10" />
                           <div className="border-t border-slate-400 pt-1.5 font-semibold">
                             {language === 'bn'
                               ? examConfig.reportCard.vicePrincipalTitleBn
@@ -1200,11 +1218,28 @@ export const ExamsModule: React.FC = () => {
                         <div />
                       )}
                       <div>
+                        <div className="h-10 flex items-end justify-center pb-1">
+                          {data.school?.branding?.principalSignatureUrl && (
+                            <img
+                              src={data.school.branding.principalSignatureUrl}
+                              alt="Principal signature"
+                              referrerPolicy="no-referrer"
+                              className="max-h-10 max-w-[130px] object-contain"
+                            />
+                          )}
+                        </div>
                         <div className="border-t border-slate-400 pt-1.5 font-semibold">
                           {language === 'bn'
                             ? examConfig.reportCard.principalTitleBn
                             : examConfig.reportCard.principalTitleEn}
                         </div>
+                        {(data.school?.branding?.principalNameBn || data.school?.branding?.principalNameEn) && (
+                          <p className="text-[10px] text-slate-500 mt-0.5">
+                            {language === 'bn'
+                              ? data.school.branding.principalNameBn
+                              : data.school.branding.principalNameEn}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </>

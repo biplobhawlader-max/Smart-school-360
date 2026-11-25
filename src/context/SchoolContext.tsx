@@ -27,24 +27,35 @@ import {
   signInWithGoogle,
 } from '../lib/firebase';
 import { seedInitialSchoolData } from '../lib/seedData';
-import { sanitizeId } from '../lib/utils';
+import {
+  PENDING_PUBLIC_ADMISSION_KEY,
+  PendingPublicAdmissionDraft,
+  syncPublicPortalAndVerifications,
+  upsertPublicVerificationDoc,
+} from '../lib/publicPortalSync';
+import { getTodayISO, sanitizeId } from '../lib/utils';
 import {
   AcademicSubject,
+  AdmissionApplication,
   AttendanceRecord,
   AuditLog,
   BookTransaction,
   Examination,
   ExpenseRecord,
   FeeInvoice,
+  GatePass,
   InventoryItem,
+  IssuedCertificate,
   Language,
   LeaveRequest,
   LibraryBook,
   LmsResource,
   MarkRecord,
   Message,
+  ModuleKey,
   Notice,
   PayrollRecord,
+  QuizAttempt,
   RoleInvite,
   RoutineSlot,
   School,
@@ -53,9 +64,12 @@ import {
   SectionTeacher,
   StaffMember,
   Student,
+  StudentDiaryEntry,
+  SubstituteAssignment,
   TransportRoute,
   UserProfile,
   UserRole,
+  VisitorLog,
 } from '../types';
 
 export interface ToastItem {
@@ -73,6 +87,7 @@ interface SchoolContextValue {
   authLoading: boolean;
   effectiveRole: UserRole;
   actualRole: UserRole;
+  isSuperAdmin: boolean;
   setPreviewRole: (role: UserRole | null) => void;
   previewRole: UserRole | null;
   canSwitchRole: boolean;
@@ -95,16 +110,27 @@ interface SchoolContextValue {
   updateSchoolSettings: (updates: Record<string, unknown>) => Promise<void>;
   updateMemberAccess: (
     member: SchoolMember,
-    updates: { role: UserRole; status: 'active' | 'inactive'; linkedStudentIds: string[] }
+    updates: {
+      role: UserRole;
+      status: 'active' | 'inactive';
+      linkedStudentIds: string[];
+      allowedModules?: ModuleKey[];
+      adminScope?: string;
+    }
   ) => Promise<{ syncedDocs: number }>;
+  updateMemberPhoto: (member: SchoolMember, photoUrl: string) => Promise<void>;
   createRoleInvite: (payload: {
     name: string;
     email: string;
     role: UserRole;
     linkedStudentIds: string[];
+    photoUrl?: string;
+    allowedModules?: ModuleKey[];
+    adminScope?: string;
   }) => Promise<string>;
   deleteRoleInvite: (inviteId: string) => Promise<void>;
   logAudit: (action: string, module: string, details: string) => Promise<void>;
+  syncPublicPortal: () => Promise<{ syncedVerifications: number }>;
   pushPermission: NotificationPermission | 'unsupported';
   requestPushPermission: () => Promise<void>;
 }
@@ -118,7 +144,13 @@ const initialData: SchoolDataState = {
   academics: [],
   routines: [],
   sectionTeachers: [],
+  substitutions: [],
+  studentDiary: [],
   attendance: [],
+  visitors: [],
+  gatePasses: [],
+  certificates: [],
+  admissions: [],
   exams: [],
   marks: [],
   fees: [],
@@ -126,6 +158,7 @@ const initialData: SchoolDataState = {
   notices: [],
   messages: [],
   lmsResources: [],
+  quizAttempts: [],
   libraryBooks: [],
   bookTransactions: [],
   transport: [],
@@ -146,43 +179,65 @@ const SHARED_READ_COLLECTIONS = [
   'academics',
   'routines',
   'section_teachers',
+  'substitutions',
+  'student_diary',
   'exams',
   'notices',
   'lms_resources',
+  'quiz_attempts',
   'messages',
 ] as const;
 
 const ROLE_COLLECTION_GRANTS: Record<UserRole, string[]> = {
   super_admin: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers',
-    'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   principal: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers',
-    'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   vice_principal: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers',
-    'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   admin: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers',
-    'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   teacher: [
-    'students', 'staff', 'academics', 'routines', 'section_teachers', 'attendance',
-    'exams', 'marks', 'notices', 'messages', 'lms_resources', 'inventory', 'leaves',
+    'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary', 'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions',
+    'exams', 'marks', 'notices', 'messages', 'lms_resources', 'quiz_attempts', 'inventory', 'leaves',
   ],
   accountant: ['students', 'staff', 'fees', 'expenses', 'notices', 'payroll', 'inventory'],
-  hr_manager: ['staff', 'attendance', 'payroll', 'leaves', 'notices'],
+  hr_manager: ['staff', 'attendance', 'visitors', 'payroll', 'leaves', 'notices'],
   librarian: ['students', 'library_books', 'book_transactions', 'inventory', 'notices'],
   transport_manager: ['students', 'transport', 'notices'],
-  student: [...SHARED_READ_COLLECTIONS],
-  parent: [...SHARED_READ_COLLECTIONS],
+  student: [...SHARED_READ_COLLECTIONS, 'certificates', 'admissions'],
+  parent: [...SHARED_READ_COLLECTIONS, 'certificates', 'admissions'],
+};
+
+const MODULE_COLLECTION_MAP: Record<ModuleKey, string[]> = {
+  dashboard: ['students', 'staff', 'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices'],
+  students: ['students', 'section_teachers', 'student_diary'],
+  staff: ['staff', 'payroll', 'leaves', 'substitutions'],
+  attendance: ['students', 'staff', 'attendance', 'visitors', 'gate_passes'],
+  academics: ['academics', 'routines', 'section_teachers', 'substitutions', 'student_diary', 'staff', 'students'],
+  exams: ['students', 'exams', 'marks', 'academics'],
+  cards: ['students', 'staff', 'exams', 'academics'],
+  certificates: ['students', 'staff', 'exams', 'marks', 'academics', 'certificates', 'admissions', 'visitors', 'gate_passes'],
+  admissions: ['students', 'staff', 'attendance', 'exams', 'marks', 'notices', 'visitors', 'admissions'],
+  finance: ['students', 'fees', 'expenses', 'payroll'],
+  lms: ['lms_resources', 'quiz_attempts', 'student_diary', 'academics', 'students'],
+  notices: ['notices', 'messages'],
+  reports: ['students', 'staff', 'attendance', 'exams', 'marks', 'fees', 'expenses', 'academics', 'student_diary', 'quiz_attempts'],
+  operations: ['library_books', 'book_transactions', 'transport', 'inventory'],
+  ai: ['students', 'academics', 'exams', 'marks'],
+  settings: ['members', 'role_invites'],
 };
 
 export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -265,12 +320,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const actualRole: UserRole = isBootstrap
     ? 'super_admin'
     : currentMember?.role || profile?.role || 'parent';
-  const canSwitchRole =
-    actualRole === 'super_admin' ||
-    actualRole === 'principal' ||
-    actualRole === 'vice_principal' ||
-    actualRole === 'admin';
+  const canSwitchRole = actualRole === 'super_admin';
   const effectiveRole: UserRole = canSwitchRole && previewRole ? previewRole : actualRole;
+  const isSuperAdmin = effectiveRole === 'super_admin';
 
   // 1. Auth & User Profile Bootstrap
   useEffect(() => {
@@ -367,6 +419,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               const linkedUids = Array.from(
                 new Set([user.uid, ...(matchedInvite?.ownerUid ? [matchedInvite.ownerUid] : [])])
               ).slice(0, 50);
+              const resolvedPhoto = (matchedInvite?.photoUrl || user.photoURL || '').trim().slice(0, 65000);
               const memberPayload: Record<string, unknown> = {
                 uid: user.uid,
                 schoolId: activeSchoolId,
@@ -379,22 +432,45 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 linkedStudentIds: Array.isArray(matchedInvite?.linkedStudentIds)
                   ? matchedInvite.linkedStudentIds.slice(0, 20)
                   : [],
+                photoUrl: resolvedPhoto,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
               };
               if (matchedInvite) {
                 memberPayload.inviteId = matchedInvite.id;
+                if (Array.isArray(matchedInvite.allowedModules) && matchedInvite.allowedModules.length > 0) {
+                  memberPayload.allowedModules = Array.from(new Set(['dashboard', ...matchedInvite.allowedModules])).slice(0, 25);
+                }
+                if (matchedInvite.adminScope) {
+                  memberPayload.adminScope = matchedInvite.adminScope.trim().slice(0, 80);
+                }
+                if (matchedInvite.managedByUid) {
+                  memberPayload.managedByUid = matchedInvite.managedByUid.slice(0, 128);
+                }
               }
               await setDoc(memberRef, memberPayload);
             } else if (matchedInvite && (memberSnap.data() as SchoolMember).status === 'active') {
-              await updateDoc(memberRef, {
+              const claimPatch: Record<string, unknown> = {
                 role: matchedInvite.role,
                 linkedStudentIds: Array.isArray(matchedInvite.linkedStudentIds)
                   ? matchedInvite.linkedStudentIds.slice(0, 20)
                   : [],
                 inviteId: matchedInvite.id,
                 updatedAt: serverTimestamp(),
-              });
+              };
+              if (matchedInvite.photoUrl) {
+                claimPatch.photoUrl = matchedInvite.photoUrl.trim().slice(0, 65000);
+              }
+              if (Array.isArray(matchedInvite.allowedModules) && matchedInvite.allowedModules.length > 0) {
+                claimPatch.allowedModules = Array.from(new Set(['dashboard', ...matchedInvite.allowedModules])).slice(0, 25);
+              }
+              if (matchedInvite.adminScope) {
+                claimPatch.adminScope = matchedInvite.adminScope.trim().slice(0, 80);
+              }
+              if (matchedInvite.managedByUid) {
+                claimPatch.managedByUid = matchedInvite.managedByUid.slice(0, 128);
+              }
+              await updateDoc(memberRef, claimPatch);
             }
 
             if (matchedInvite) {
@@ -538,7 +614,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     bindCollection<AcademicSubject>('academics', 'academics');
     bindCollection<RoutineSlot>('routines', 'routines');
     bindCollection<SectionTeacher>('section_teachers', 'sectionTeachers');
+    bindCollection<SubstituteAssignment>('substitutions', 'substitutions');
+    bindCollection<StudentDiaryEntry>('student_diary', 'studentDiary');
     bindCollection<AttendanceRecord>('attendance', 'attendance');
+    bindCollection<VisitorLog>('visitors', 'visitors');
+    bindCollection<GatePass>('gate_passes', 'gatePasses');
+    bindCollection<IssuedCertificate>('certificates', 'certificates');
+    bindCollection<AdmissionApplication>('admissions', 'admissions');
     bindCollection<Examination>('exams', 'exams');
     bindCollection<MarkRecord>('marks', 'marks');
     bindCollection<FeeInvoice>('fees', 'fees');
@@ -572,6 +654,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     bindCollection<Message>('messages', 'messages');
     bindCollection<LmsResource>('lms_resources', 'lmsResources');
+    bindCollection<QuizAttempt>('quiz_attempts', 'quizAttempts');
     bindCollection<LibraryBook>('library_books', 'libraryBooks');
     bindCollection<BookTransaction>('book_transactions', 'bookTransactions');
     bindCollection<TransportRoute>('transport', 'transport');
@@ -693,20 +776,76 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       try {
+        const linkedArr = Array.from(linkedSet).slice(0, 50);
         await setDoc(doc(db, 'schools', schoolId, colName, id), {
           ...payload,
           schoolId,
           ownerUid: firebaseUser.uid,
-          linkedUserUids: Array.from(linkedSet).slice(0, 50),
+          linkedUserUids: linkedArr,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+
+        // Best-effort auto-indexing into non-PII public_verifications for instant QR checks
+        if (colName === 'certificates' && typeof payload.certificateNo === 'string') {
+          void upsertPublicVerificationDoc({
+            schoolId,
+            ownerUid: firebaseUser.uid,
+            linkedUserUids: linkedArr,
+            code: payload.certificateNo,
+            docType: 'Certificate',
+            title: String(payload.certificateType || 'Certificate'),
+            holderNameBn: String(payload.studentNameBn || payload.studentNameEn || 'Student'),
+            holderNameEn: String(payload.studentNameEn || payload.studentNameBn || 'Student'),
+            className: String(payload.className || 'General'),
+            rollOrCode: `Roll ${String(payload.roll || '')} · ${String(payload.studentCode || '')}`,
+            issueDate: String(payload.issueDate || getTodayISO()),
+            status: String(payload.status || 'Valid'),
+            metaSummary: `Session ${String(payload.session || '')}${payload.gpa ? ` · GPA ${String(payload.gpa)}` : ''}`,
+            school: data.school,
+          });
+        } else if (colName === 'fees' && typeof payload.invoiceNo === 'string') {
+          void upsertPublicVerificationDoc({
+            schoolId,
+            ownerUid: firebaseUser.uid,
+            linkedUserUids: linkedArr,
+            code: payload.invoiceNo,
+            docType: 'Fee Receipt',
+            title: `${String(payload.category || 'Tuition')} Fee Receipt`,
+            holderNameBn: String(payload.studentName || 'Student'),
+            holderNameEn: String(payload.studentName || 'Student'),
+            className: String(payload.className || 'General'),
+            rollOrCode: String(payload.studentCode || payload.invoiceNo),
+            issueDate: String(payload.paidDate || payload.dueDate || getTodayISO()),
+            status: String(payload.status || 'Unpaid'),
+            metaSummary: `Paid ৳${Number(payload.paidAmount || 0).toLocaleString('en-US')} / ৳${Number(payload.amount || 0).toLocaleString('en-US')}`,
+            school: data.school,
+          });
+        } else if (colName === 'admissions' && typeof payload.applicationNo === 'string') {
+          void upsertPublicVerificationDoc({
+            schoolId,
+            ownerUid: firebaseUser.uid,
+            linkedUserUids: linkedArr,
+            code: payload.applicationNo,
+            docType: 'Admission',
+            title: `Online Admission (${String(payload.academicYear || '2026')})`,
+            holderNameBn: String(payload.applicantNameBn || payload.applicantNameEn || 'Applicant'),
+            holderNameEn: String(payload.applicantNameEn || payload.applicantNameBn || 'Applicant'),
+            className: String(payload.targetClass || 'Class 6'),
+            rollOrCode: payload.applicationNo,
+            issueDate: String(payload.appliedDate || getTodayISO()),
+            status: String(payload.status || 'Submitted'),
+            metaSummary: `${String(payload.group || 'General')} · Payment: ${String(payload.paymentStatus || 'Unpaid')}`,
+            school: data.school,
+          });
+        }
+
         return id;
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [firebaseUser, schoolId, data.members]
+    [firebaseUser, schoolId, data.members, data.school]
   );
 
   const updateRecord = useCallback(
@@ -767,20 +906,43 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateMemberAccess = useCallback(
     async (
       member: SchoolMember,
-      updates: { role: UserRole; status: 'active' | 'inactive'; linkedStudentIds: string[] }
+      updates: {
+        role: UserRole;
+        status: 'active' | 'inactive';
+        linkedStudentIds: string[];
+        allowedModules?: ModuleKey[];
+        adminScope?: string;
+      }
     ): Promise<{ syncedDocs: number }> => {
       if (!firebaseUser) throw new Error('Not authenticated');
       const targetUid = member.uid;
       const cleanStudentIds = Array.from(new Set(updates.linkedStudentIds)).slice(0, 20);
       const memberPath = `schools/${schoolId}/members/${targetUid}`;
+      const isDelegatedAdminRole = ['principal', 'vice_principal', 'admin'].includes(updates.role);
+      const cleanAllowedModules =
+        isDelegatedAdminRole && Array.isArray(updates.allowedModules) && updates.allowedModules.length > 0
+          ? Array.from(new Set<ModuleKey>(['dashboard', ...updates.allowedModules])).slice(0, 25)
+          : undefined;
+
+      const memberPatch: Record<string, unknown> = {
+        role: updates.role,
+        status: updates.status,
+        linkedStudentIds: cleanStudentIds,
+        updatedAt: serverTimestamp(),
+      };
+
+      if (updates.allowedModules !== undefined) {
+        memberPatch.allowedModules = cleanAllowedModules || [];
+      }
+      if (updates.adminScope !== undefined) {
+        memberPatch.adminScope = updates.adminScope.trim().slice(0, 80);
+      }
+      if (isDelegatedAdminRole && actualRole === 'super_admin') {
+        memberPatch.managedByUid = firebaseUser.uid;
+      }
 
       try {
-        await updateDoc(doc(db, 'schools', schoolId, 'members', targetUid), {
-          role: updates.role,
-          status: updates.status,
-          linkedStudentIds: cleanStudentIds,
-          updatedAt: serverTimestamp(),
-        });
+        await updateDoc(doc(db, 'schools', schoolId, 'members', targetUid), memberPatch);
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, memberPath);
       }
@@ -796,9 +958,21 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // Synchronize linkedUserUids across tenant collections so the user's real-time Firestore queries match their role & linked students
-      const grantedCollections =
-        updates.status === 'active' ? new Set(ROLE_COLLECTION_GRANTS[updates.role] || []) : new Set<string>();
+      // Synchronize linkedUserUids across tenant collections so the user's real-time Firestore queries match their role & delegated modules
+      const grantedCollections = new Set<string>();
+      if (updates.status === 'active') {
+        if (cleanAllowedModules && cleanAllowedModules.length > 0) {
+          for (const mod of cleanAllowedModules) {
+            for (const col of MODULE_COLLECTION_MAP[mod] || []) {
+              grantedCollections.add(col);
+            }
+          }
+        } else {
+          for (const col of ROLE_COLLECTION_GRANTS[updates.role] || []) {
+            grantedCollections.add(col);
+          }
+        }
+      }
       const linkedStudentSet = new Set(cleanStudentIds);
       const isParentOrStudent = updates.role === 'parent' || updates.role === 'student';
 
@@ -891,12 +1065,33 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [firebaseUser, schoolId, isBootstrap, data, logAudit]
   );
 
+  const updateMemberPhoto = useCallback(
+    async (member: SchoolMember, photoUrl: string) => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      const cleanPhoto = photoUrl.trim().slice(0, 65000);
+      const memberPath = `schools/${schoolId}/members/${member.uid}`;
+      try {
+        await updateDoc(doc(db, 'schools', schoolId, 'members', member.uid), {
+          photoUrl: cleanPhoto,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, memberPath);
+      }
+      await logAudit('UPDATE_USER_PHOTO', 'Settings', `Updated profile photo for ${member.email}`);
+    },
+    [firebaseUser, schoolId, logAudit]
+  );
+
   const createRoleInvite = useCallback(
     async (payload: {
       name: string;
       email: string;
       role: UserRole;
       linkedStudentIds: string[];
+      photoUrl?: string;
+      allowedModules?: ModuleKey[];
+      adminScope?: string;
     }): Promise<string> => {
       if (!firebaseUser) throw new Error('Not authenticated');
       const normalizedEmail = payload.email.trim().toLowerCase();
@@ -914,22 +1109,35 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
       }
 
-      const id = await createRecord('role_invites', {
+      const inviteRecord: Record<string, unknown> = {
         name: payload.name.trim().slice(0, 120) || normalizedEmail.split('@')[0],
         email: normalizedEmail.slice(0, 200),
         role: payload.role,
         linkedStudentIds: Array.from(new Set(payload.linkedStudentIds)).slice(0, 20),
+        photoUrl: (payload.photoUrl || '').trim().slice(0, 65000),
         status: 'pending',
-      });
+      };
+
+      if (Array.isArray(payload.allowedModules) && payload.allowedModules.length > 0) {
+        inviteRecord.allowedModules = Array.from(new Set<ModuleKey>(['dashboard', ...payload.allowedModules])).slice(0, 25);
+      }
+      if (payload.adminScope && payload.adminScope.trim()) {
+        inviteRecord.adminScope = payload.adminScope.trim().slice(0, 80);
+      }
+      if (['principal', 'vice_principal', 'admin'].includes(payload.role) && actualRole === 'super_admin') {
+        inviteRecord.managedByUid = firebaseUser.uid;
+      }
+
+      const id = await createRecord('role_invites', inviteRecord);
 
       await logAudit(
         'CREATE_ROLE_INVITE',
         'Settings',
-        `Invited ${normalizedEmail} as ${payload.role} (linkedStudents=${payload.linkedStudentIds.length})`
+        `Invited ${normalizedEmail} as ${payload.role} (scope=${payload.adminScope || 'default'}, modules=${payload.allowedModules?.length || 'all'})`
       );
       return id;
     },
-    [firebaseUser, language, data.roleInvites, createRecord, logAudit]
+    [firebaseUser, actualRole, language, data.roleInvites, createRecord, logAudit]
   );
 
   const deleteRoleInvite = useCallback(
@@ -939,6 +1147,113 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [deleteRecord, logAudit]
   );
+
+  const syncPublicPortal = useCallback(async (): Promise<{ syncedVerifications: number }> => {
+    if (!firebaseUser || !data.school) return { syncedVerifications: 0 };
+    const result = await syncPublicPortalAndVerifications({
+      schoolId,
+      ownerUid: firebaseUser.uid,
+      data,
+    });
+    return result;
+  }, [firebaseUser, schoolId, data]);
+
+  // Silent background sync of Public School Portal snapshot once per session for admins
+  const autoPublicSyncedRef = useRef(false);
+  useEffect(() => {
+    if (
+      autoPublicSyncedRef.current ||
+      !firebaseUser ||
+      !authReady ||
+      data.loading ||
+      !data.school ||
+      !ADMIN_ROLES.includes(actualRole)
+    ) {
+      return;
+    }
+    autoPublicSyncedRef.current = true;
+    void syncPublicPortalAndVerifications({
+      schoolId,
+      ownerUid: firebaseUser.uid,
+      data,
+    }).catch((err) => console.warn('Auto public portal sync skipped:', err));
+  }, [firebaseUser, authReady, data, actualRole, schoolId]);
+
+  // Auto-submit any pending online admission application saved from Public Portal before Google sign-in
+  const pendingDraftHandledRef = useRef(false);
+  useEffect(() => {
+    if (pendingDraftHandledRef.current || !firebaseUser || !authReady || data.loading) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(PENDING_PUBLIC_ADMISSION_KEY);
+    } catch {
+      raw = null;
+    }
+    if (!raw) return;
+
+    pendingDraftHandledRef.current = true;
+    try {
+      const draft = JSON.parse(raw) as PendingPublicAdmissionDraft;
+      sessionStorage.removeItem(PENDING_PUBLIC_ADMISSION_KEY);
+      const year = data.school?.academicYear || '2026';
+      const appNo = `ADM-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const paymentStatus =
+        draft.paymentMethod !== 'Unpaid' && draft.paymentTrxId.trim().length >= 4
+          ? 'Pending Verification'
+          : 'Unpaid';
+
+      void createRecord('admissions', {
+        applicationNo: appNo,
+        academicYear: year,
+        applicantNameBn: draft.applicantNameBn.slice(0, 120),
+        applicantNameEn: draft.applicantNameEn.slice(0, 120),
+        targetClass: draft.targetClass.slice(0, 50),
+        group: draft.group,
+        gender: draft.gender,
+        dob: draft.dob.slice(0, 30),
+        bloodGroup: draft.bloodGroup.slice(0, 10),
+        guardianName: draft.guardianName.slice(0, 120),
+        guardianPhone: draft.guardianPhone.slice(0, 30),
+        guardianRelation: draft.guardianRelation.slice(0, 40),
+        address: draft.address.slice(0, 250),
+        previousSchool: draft.previousSchool.slice(0, 150),
+        previousGpa: draft.previousGpa.slice(0, 20),
+        applicationFee: Number(draft.applicationFee) || 500,
+        paymentMethod: draft.paymentMethod,
+        paymentTrxId: draft.paymentTrxId.slice(0, 60),
+        paymentStatus,
+        status: 'Submitted',
+        appliedDate: getTodayISO(),
+        remarks: 'Submitted via Public School Portal',
+      })
+        .then(() => {
+          pushToast({
+            title:
+              language === 'bn'
+                ? `ভর্তি আবেদন সফলভাবে জমা হয়েছে (${appNo})`
+                : `Admission application submitted (${appNo})`,
+            message:
+              language === 'bn'
+                ? 'অনলাইন ভর্তি মডিউল থেকে আপনার QR ট্র্যাকিং স্লিপ ও অ্যাডমিট কার্ড প্রিন্ট করতে পারবেন।'
+                : 'Open the Online Admissions module to print your QR tracking slip & admit card.',
+            type: 'success',
+          });
+        })
+        .catch((err) => {
+          pushToast({
+            title: language === 'bn' ? 'আবেদন জমা দেওয়া যায়নি' : 'Could not auto-submit draft',
+            message: err instanceof Error ? err.message : String(err),
+            type: 'error',
+          });
+        });
+    } catch {
+      try {
+        sessionStorage.removeItem(PENDING_PUBLIC_ADMISSION_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }, [firebaseUser, authReady, data.loading, data.school?.academicYear, createRecord, pushToast, language]);
 
   return (
     <SchoolContext.Provider
@@ -950,6 +1265,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         authLoading,
         effectiveRole,
         actualRole,
+        isSuperAdmin,
         setPreviewRole,
         previewRole,
         canSwitchRole,
@@ -971,9 +1287,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deleteRecord,
         updateSchoolSettings,
         updateMemberAccess,
+        updateMemberPhoto,
         createRoleInvite,
         deleteRoleInvite,
         logAudit,
+        syncPublicPortal,
         pushPermission,
         requestPushPermission,
       }}
