@@ -590,7 +590,7 @@ export const StaffHrModule: React.FC = () => {
             </div>
             <div className="print-surface rounded-xl border border-slate-200 p-5 bg-white text-slate-900 text-sm space-y-3">
               <div className="border-b border-slate-200 pb-3">
-                <h4 className="font-bold text-base">{data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}</h4>
+                <h4 className="font-bold text-base">{data.school?.nameBn || "Dreamer's School & College"}</h4>
                 <p className="text-xs text-slate-500">Salary Payslip · {payslip.month}</p>
               </div>
               <div className="text-xs space-y-1">

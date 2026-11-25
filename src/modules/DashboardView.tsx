@@ -664,8 +664,8 @@ export const DashboardView: React.FC<Props> = ({ onNavigate }) => {
             </p>
             <h1 className="font-display text-2xl font-bold text-slate-950 dark:text-white mt-0.5">
               {language === 'bn'
-                ? data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'
-                : data.school?.nameEn || 'The Dhaka Academy High School'}
+                ? data.school?.nameBn || "Dreamer's School & College"
+                : data.school?.nameEn || "Dreamer's School & College"}
             </h1>
           </div>
         </div>

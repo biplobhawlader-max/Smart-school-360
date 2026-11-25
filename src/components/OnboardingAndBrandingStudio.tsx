@@ -1360,13 +1360,13 @@ export const OnboardingAndBrandingStudio: React.FC<Props> = ({ canEdit }) => {
                 )}
                 <div className="min-w-0">
                   <h4 className="font-display text-base font-extrabold text-slate-950 leading-tight">
-                    {data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}
+                    {data.school?.nameBn || "Dreamer's School & College"}
                   </h4>
                   <p className="text-[11px] font-semibold text-slate-700 mt-0.5">
-                    {data.school?.nameEn || 'The Dhaka Academy High School'}
+                    {data.school?.nameEn || "Dreamer's School & College"}
                   </p>
                   <p className="text-[10px] text-slate-500 mt-0.5 font-mono">
-                    {data.school?.eiin || 'EIIN-197116'}
+                    {data.school?.eiin || 'EIIN-161971'}
                     {brandingForm.establishedYear ? ` · Est. ${brandingForm.establishedYear}` : ''}
                     {brandingForm.boardName ? ` · ${brandingForm.boardName}` : ''}
                   </p>

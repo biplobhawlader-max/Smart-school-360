@@ -28,6 +28,31 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'biplobhawlader2025@gmail.com';
 export const DEFAULT_SCHOOL_ID = 'school_dhaka_academy_01';
+export const DEFAULT_SCHOOL_NAME_BN = "Dreamer's School & College";
+export const DEFAULT_SCHOOL_NAME_EN = "Dreamer's School & College";
+export const DEFAULT_SCHOOL_EIIN = 'EIIN-161971';
+export const DEFAULT_SCHOOL_EMAIL = 'info@dreamersschool.edu.bd';
+
+const LEGACY_DEMO_SCHOOL_NAMES = new Set([
+  'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
+  'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
+  'The Dhaka Academy High School',
+  'Dhaka Academy High School',
+]);
+
+export function isLegacyDefaultSchoolName(name?: string | null): boolean {
+  if (!name) return false;
+  return LEGACY_DEMO_SCHOOL_NAMES.has(name.trim());
+}
+
+export function resolveGlobalSchoolName(
+  name?: string | null,
+  fallback: string = DEFAULT_SCHOOL_NAME_EN
+): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed || isLegacyDefaultSchoolName(trimmed)) return fallback;
+  return trimmed;
+}
 
 export enum OperationType {
   CREATE = 'create',

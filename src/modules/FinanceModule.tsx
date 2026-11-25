@@ -1334,10 +1334,10 @@ export const FinanceModule: React.FC = () => {
                   )}
                   <div>
                     <h4 className="font-bold text-base text-slate-950">
-                      {data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}
+                      {data.school?.nameBn || "Dreamer's School & College"}
                     </h4>
                     <p className="text-[11px] text-slate-600">
-                      {data.school?.nameEn || 'Dhaka Academy High School'}
+                      {data.school?.nameEn || "Dreamer's School & College"}
                       {data.school?.eiin ? ` · EIIN: ${data.school.eiin}` : ''}
                     </p>
                     <p className="text-[11px] font-semibold text-orange-700 mt-1">

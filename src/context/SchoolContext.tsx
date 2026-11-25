@@ -20,8 +20,13 @@ import {
   auth,
   BOOTSTRAP_ADMIN_EMAIL,
   db,
+  DEFAULT_SCHOOL_EIIN,
+  DEFAULT_SCHOOL_EMAIL,
   DEFAULT_SCHOOL_ID,
+  DEFAULT_SCHOOL_NAME_BN,
+  DEFAULT_SCHOOL_NAME_EN,
   handleFirestoreError,
+  isLegacyDefaultSchoolName,
   logoutUser,
   OperationType,
   signInWithGoogle,
@@ -937,11 +942,26 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...cleanUpdates,
           updatedAt: serverTimestamp(),
         });
+
+        // Immediately sync public_portal/{schoolId} so every device sees the updated institution profile live
+        if (data.school) {
+          const mergedSchool: School = {
+            ...data.school,
+            ...(cleanUpdates as Partial<School>),
+          };
+          void syncPublicPortalAndVerifications({
+            schoolId,
+            ownerUid: firebaseUser.uid,
+            data,
+            schoolOverride: mergedSchool,
+            skipVerifications: true,
+          }).catch((err) => console.warn('Immediate public portal sync skipped:', err));
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, path);
       }
     },
-    [firebaseUser, schoolId]
+    [firebaseUser, schoolId, data]
   );
 
   const updateMemberAccess = useCallback(
@@ -1199,7 +1219,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return result;
   }, [firebaseUser, schoolId, data]);
 
-  // Silent background sync of Public School Portal snapshot once per session for admins
+  // Silent background migration (if legacy placeholder remains) & sync of Public School Portal snapshot for admins
   const autoPublicSyncedRef = useRef(false);
   useEffect(() => {
     if (
@@ -1213,11 +1233,50 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
     autoPublicSyncedRef.current = true;
-    void syncPublicPortalAndVerifications({
-      schoolId,
-      ownerUid: firebaseUser.uid,
-      data,
-    }).catch((err) => console.warn('Auto public portal sync skipped:', err));
+
+    const runSync = async () => {
+      let effectiveSchool = data.school!;
+      const needsBrandUpgrade =
+        isLegacyDefaultSchoolName(effectiveSchool.nameBn) ||
+        isLegacyDefaultSchoolName(effectiveSchool.nameEn);
+
+      if (needsBrandUpgrade) {
+        const patch: Partial<School> = {
+          nameBn: isLegacyDefaultSchoolName(effectiveSchool.nameBn)
+            ? DEFAULT_SCHOOL_NAME_BN
+            : effectiveSchool.nameBn,
+          nameEn: isLegacyDefaultSchoolName(effectiveSchool.nameEn)
+            ? DEFAULT_SCHOOL_NAME_EN
+            : effectiveSchool.nameEn,
+          eiin:
+            !effectiveSchool.eiin || effectiveSchool.eiin === 'EIIN-197116'
+              ? DEFAULT_SCHOOL_EIIN
+              : effectiveSchool.eiin,
+          email:
+            !effectiveSchool.email || effectiveSchool.email === 'info@dhakaacademy.edu.bd'
+              ? DEFAULT_SCHOOL_EMAIL
+              : effectiveSchool.email,
+        };
+        try {
+          await updateDoc(doc(db, 'schools', schoolId), {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          });
+          effectiveSchool = { ...effectiveSchool, ...patch };
+        } catch (err) {
+          console.warn('Legacy school name migration skipped:', err);
+        }
+      }
+
+      await syncPublicPortalAndVerifications({
+        schoolId,
+        ownerUid: firebaseUser.uid,
+        data,
+        schoolOverride: effectiveSchool,
+      });
+    };
+
+    void runSync().catch((err) => console.warn('Auto public portal sync skipped:', err));
   }, [firebaseUser, authReady, data, actualRole, schoolId]);
 
   // Auto-submit any pending online admission application saved from Public Portal before Google sign-in

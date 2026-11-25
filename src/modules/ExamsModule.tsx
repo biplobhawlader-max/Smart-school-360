@@ -1058,9 +1058,9 @@ export const ExamsModule: React.FC = () => {
                     className="w-14 h-14 mx-auto mb-2 object-contain"
                   />
                 )}
-                <h2 className="font-display text-xl font-bold text-blue-900">{data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}</h2>
+                <h2 className="font-display text-xl font-bold text-blue-900">{data.school?.nameBn || "Dreamer's School & College"}</h2>
                 <p className="text-xs text-slate-600">
-                  {data.school?.nameEn || 'The Dhaka Academy High School'} · {data.school?.eiin}
+                  {data.school?.nameEn || "Dreamer's School & College"} · {data.school?.eiin}
                   {data.school?.branding?.establishedYear ? ` · Est. ${data.school.branding.establishedYear}` : ''}
                 </p>
                 {(data.school?.branding?.schoolMottoBn || data.school?.branding?.schoolMottoEn) && (

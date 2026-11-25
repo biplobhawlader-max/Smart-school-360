@@ -327,7 +327,7 @@ export const ReportGeneratorModule: React.FC = () => {
             )}
             <div>
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                {data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'} · {data.school?.eiin || 'EIIN-197116'}
+                {data.school?.nameBn || "Dreamer's School & College"} · {data.school?.eiin || 'EIIN-161971'}
               </p>
               <h2 className="mt-1 font-display text-lg font-bold text-slate-950 dark:text-white flex items-center gap-2">
                 <FileBarChart2 className="w-5 h-5 text-blue-700 dark:text-blue-400 no-print" />

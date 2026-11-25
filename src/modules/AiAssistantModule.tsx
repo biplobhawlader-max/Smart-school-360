@@ -18,7 +18,7 @@ export const AiAssistantModule: React.FC = () => {
   // Strict Role-Scoped Context Builder (Never leaks sensitive student/finance records to unauthorized roles)
   const authorizedContext = useMemo(() => {
     const schoolMeta = {
-      schoolName: data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
+      schoolName: data.school?.nameBn || "Dreamer's School & College",
       academicYear: data.school?.academicYear || '2026',
     };
 

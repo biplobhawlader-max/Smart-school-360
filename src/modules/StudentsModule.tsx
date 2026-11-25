@@ -535,9 +535,9 @@ export const StudentsModule: React.FC = () => {
 
             <div className="print-surface rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white text-slate-900">
               <div className="bg-gradient-to-r from-blue-800 to-indigo-800 px-5 py-4 text-white">
-                <p className="text-[11px] opacity-90">{data.school?.eiin || 'EIIN-197116'} · Academic Year {data.school?.academicYear || '2026'}</p>
-                <h4 className="font-display text-base font-bold mt-0.5">{data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}</h4>
-                <p className="text-xs opacity-90">{data.school?.nameEn || 'The Dhaka Academy High School'}</p>
+                <p className="text-[11px] opacity-90">{data.school?.eiin || 'EIIN-161971'} · Academic Year {data.school?.academicYear || '2026'}</p>
+                <h4 className="font-display text-base font-bold mt-0.5">{data.school?.nameBn || "Dreamer's School & College"}</h4>
+                <p className="text-xs opacity-90">{data.school?.nameEn || "Dreamer's School & College"}</p>
               </div>
               <div className="p-5 flex items-center gap-4">
                 <img

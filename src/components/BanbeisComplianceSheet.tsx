@@ -314,12 +314,12 @@ export const BanbeisComplianceSheet: React.FC = () => {
                   : 'BANBEIS · Annual Educational Institution Statistics & Board Compliance Form'}
               </p>
               <h3 className="font-display text-xl font-extrabold text-slate-950 dark:text-white mt-0.5">
-                {data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়'}
+                {data.school?.nameBn || "Dreamer's School & College"}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                {data.school?.nameEn || 'The Dhaka Academy High School'} ·{' '}
+                {data.school?.nameEn || "Dreamer's School & College"} ·{' '}
                 <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                  {data.school?.eiin || 'EIIN-197116'}
+                  {data.school?.eiin || 'EIIN-161971'}
                 </span>
                 {data.school?.branding?.establishedYear
                   ? ` · Est. ${data.school.branding.establishedYear}`

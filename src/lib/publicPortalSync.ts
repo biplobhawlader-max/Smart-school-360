@@ -1,5 +1,13 @@
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { db, DEFAULT_SCHOOL_ID } from './firebase';
+import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  db,
+  DEFAULT_SCHOOL_EIIN,
+  DEFAULT_SCHOOL_EMAIL,
+  DEFAULT_SCHOOL_ID,
+  DEFAULT_SCHOOL_NAME_BN,
+  DEFAULT_SCHOOL_NAME_EN,
+  resolveGlobalSchoolName,
+} from './firebase';
 import {
   AdmissionApplication,
   FeeInvoice,
@@ -56,6 +64,30 @@ export async function fetchPublicPortalSnapshot(
   }
 }
 
+export function subscribePublicPortalSnapshot(
+  schoolId: string = DEFAULT_SCHOOL_ID,
+  onUpdate: (snap: PublicPortalSnapshot | null) => void,
+  onReady?: () => void
+): () => void {
+  const safeId = schoolId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) {
+    onUpdate(null);
+    onReady?.();
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'public_portal', safeId),
+    (snap) => {
+      onUpdate(snap.exists() ? (snap.data() as PublicPortalSnapshot) : null);
+      onReady?.();
+    },
+    (error) => {
+      console.warn('Public portal live listener skipped:', error);
+      onReady?.();
+    }
+  );
+}
+
 export async function lookupPublicVerification(
   rawCode: string
 ): Promise<PublicVerificationDoc | null> {
@@ -90,9 +122,9 @@ export async function upsertPublicVerificationDoc(params: {
   const cleanCode = normalizeVerificationCode(params.code);
   if (!cleanCode) return false;
 
-  const schoolNameBn = (params.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়').slice(0, 200);
-  const schoolNameEn = (params.school?.nameEn || 'The Dhaka Academy High School').slice(0, 200);
-  const eiin = (params.school?.eiin || 'EIIN-197116').slice(0, 40);
+  const schoolNameBn = resolveGlobalSchoolName(params.school?.nameBn, DEFAULT_SCHOOL_NAME_BN).slice(0, 200);
+  const schoolNameEn = resolveGlobalSchoolName(params.school?.nameEn, DEFAULT_SCHOOL_NAME_EN).slice(0, 200);
+  const eiin = (params.school?.eiin || DEFAULT_SCHOOL_EIIN).slice(0, 40);
   const safeLinked = Array.from(new Set([params.ownerUid, ...params.linkedUserUids])).slice(0, 50);
 
   const ref = doc(db, 'public_verifications', cleanCode);
@@ -137,9 +169,11 @@ export async function syncPublicPortalAndVerifications(params: {
   schoolId: string;
   ownerUid: string;
   data: SchoolDataState;
+  schoolOverride?: School | null;
+  skipVerifications?: boolean;
 }): Promise<{ syncedVerifications: number }> {
-  const { schoolId, ownerUid, data } = params;
-  const school = data.school;
+  const { schoolId, ownerUid, data, schoolOverride, skipVerifications } = params;
+  const school = schoolOverride || data.school;
   if (!school) return { syncedVerifications: 0 };
 
   const activeStudents = data.students.filter((s) => s.status === 'Active');
@@ -168,8 +202,83 @@ export async function syncPublicPortalAndVerifications(params: {
     new Set([ownerUid, ...(school.linkedUserUids || [])])
   ).slice(0, 50);
 
-  // Sync recent certificates, paid/partial fee receipts, and admission applications for QR verification
-  const syncedCodes: string[] = [];
+  const sampleCodes = Array.from(
+    new Set([
+      ...data.certificates.slice(0, 2).map((c) => normalizeVerificationCode(c.certificateNo)),
+      ...data.fees
+        .filter((f) => f.paidAmount > 0 || f.status === 'Paid' || f.status === 'Partial')
+        .slice(0, 2)
+        .map((f) => normalizeVerificationCode(f.invoiceNo)),
+      ...data.admissions.slice(0, 2).map((a) => normalizeVerificationCode(a.applicationNo)),
+    ].filter(Boolean))
+  ).slice(0, 6);
+
+  const principalStaff = data.staff.find(
+    (s) =>
+      s.designation.toLowerCase().includes('principal') ||
+      s.designation.includes('অধ্যক্ষ') ||
+      s.designation.includes('প্রধান শিক্ষক')
+  );
+
+  // Step 1: Write public_portal/{schoolId} FIRST so all devices reflect the school's name & details immediately
+  const portalRef = doc(db, 'public_portal', schoolId);
+  const existingPortal = await getDoc(portalRef);
+
+  const resolvedNameBn = resolveGlobalSchoolName(school.nameBn, DEFAULT_SCHOOL_NAME_BN).slice(0, 200);
+  const resolvedNameEn = resolveGlobalSchoolName(school.nameEn, DEFAULT_SCHOOL_NAME_EN).slice(0, 200);
+  const resolvedEmail =
+    !school.email || school.email === 'info@dhakaacademy.edu.bd'
+      ? DEFAULT_SCHOOL_EMAIL
+      : school.email;
+
+  const portalFields = {
+    nameBn: resolvedNameBn,
+    nameEn: resolvedNameEn,
+    eiin: (school.eiin || DEFAULT_SCHOOL_EIIN).slice(0, 40),
+    boardName: (school.branding?.boardName || 'মাধ্যমিক ও উচ্চমাধ্যমিক শিক্ষা বোর্ড, ঢাকা').slice(0, 120),
+    establishedYear: (school.branding?.establishedYear || '1998').slice(0, 16),
+    address: (school.address || 'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৯').slice(0, 300),
+    phone: (school.phone || '+880 1711-004582').slice(0, 40),
+    email: resolvedEmail.slice(0, 150),
+    academicYear: (school.academicYear || '2026').slice(0, 20),
+    principalNameBn: (school.branding?.principalNameBn || principalStaff?.nameBn || 'অধ্যক্ষ মোঃ আবদুর রহমান').slice(0, 120),
+    principalNameEn: (school.branding?.principalNameEn || principalStaff?.nameEn || 'Principal Md. Abdur Rahman').slice(0, 120),
+    principalMessageBn:
+      'মানসম্মত শিক্ষা, নৈতিক মূল্যবোধ এবং আধুনিক ডিজিটাল ব্যবস্থাপনার সমন্বয়ে প্রতিটি শিক্ষার্থীকে আগামীর যোগ্য নাগরিক হিসেবে গড়ে তোলাই আমাদের লক্ষ্য। অভিভাবক, শিক্ষক ও প্রশাসনের স্বচ্ছ সংযোগ আমাদের বিদ্যালয়কে একটি আধুনিক মডেল শিক্ষা প্রতিষ্ঠানে পরিণত করেছে।',
+    principalMessageEn:
+      'Our mission is to combine academic rigor, moral character, and transparent digital governance so every student thrives. Through real-time attendance, board-standard assessment, and open guardian collaboration, we uphold a model school standard.',
+    admissionOpen: true,
+    admissionDeadline: `${school.academicYear || '2026'}-12-31`,
+    admissionFeeDefault: 500,
+    admissionClasses: ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'],
+    stats: {
+      totalStudents: activeStudents.length,
+      totalTeachers: activeTeachers.length,
+      passRatePercent,
+      activeClasses,
+    },
+    publicNotices,
+    sampleVerificationCodes: sampleCodes,
+    linkedUserUids,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (existingPortal.exists()) {
+    await updateDoc(portalRef, portalFields);
+  } else {
+    await setDoc(portalRef, {
+      schoolId,
+      ownerUid,
+      ...portalFields,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  if (skipVerifications) {
+    return { syncedVerifications: 0 };
+  }
+
+  // Step 2: Sync recent certificates, paid/partial fee receipts, and admission applications for QR verification
   let syncedVerifications = 0;
 
   const recentCerts: IssuedCertificate[] = [...data.certificates].slice(0, 15);
@@ -190,10 +299,7 @@ export async function syncPublicPortalAndVerifications(params: {
       metaSummary: `Session ${cert.session}${cert.gpa ? ` · GPA ${cert.gpa}` : ''}${cert.conduct ? ` · ${cert.conduct}` : ''}`,
       school,
     });
-    if (ok) {
-      syncedVerifications += 1;
-      if (syncedCodes.length < 6) syncedCodes.push(normalizeVerificationCode(cert.certificateNo));
-    }
+    if (ok) syncedVerifications += 1;
   }
 
   const recentReceipts: FeeInvoice[] = data.fees
@@ -216,10 +322,7 @@ export async function syncPublicPortalAndVerifications(params: {
       metaSummary: `Paid ৳${fee.paidAmount.toLocaleString('en-US')} / ৳${fee.amount.toLocaleString('en-US')}${fee.paymentMethod ? ` · ${fee.paymentMethod}` : ''}`,
       school,
     });
-    if (ok) {
-      syncedVerifications += 1;
-      if (syncedCodes.length < 6) syncedCodes.push(normalizeVerificationCode(fee.invoiceNo));
-    }
+    if (ok) syncedVerifications += 1;
   }
 
   const recentAdmissions: AdmissionApplication[] = [...data.admissions].slice(0, 15);
@@ -240,63 +343,7 @@ export async function syncPublicPortalAndVerifications(params: {
       metaSummary: `${adm.group} · Payment: ${adm.paymentStatus}${adm.examScore !== undefined ? ` · Score: ${adm.examScore}/${adm.examFullMarks || 100}` : ''}`,
       school,
     });
-    if (ok) {
-      syncedVerifications += 1;
-      if (syncedCodes.length < 6) syncedCodes.push(normalizeVerificationCode(adm.applicationNo));
-    }
-  }
-
-  const principalStaff = data.staff.find(
-    (s) =>
-      s.designation.toLowerCase().includes('principal') ||
-      s.designation.includes('অধ্যক্ষ') ||
-      s.designation.includes('প্রধান শিক্ষক')
-  );
-
-  const portalRef = doc(db, 'public_portal', schoolId);
-  const existingPortal = await getDoc(portalRef);
-
-  const portalFields = {
-    nameBn: school.nameBn.slice(0, 200),
-    nameEn: school.nameEn.slice(0, 200),
-    eiin: school.eiin.slice(0, 40),
-    boardName: (school.branding?.boardName || 'মাধ্যমিক ও উচ্চমাধ্যমিক শিক্ষা বোর্ড, ঢাকা').slice(0, 120),
-    establishedYear: (school.branding?.establishedYear || '1998').slice(0, 16),
-    address: (school.address || 'ধানমন্ডি, ঢাকা-১২০৯').slice(0, 300),
-    phone: (school.phone || '+880 1711-004582').slice(0, 40),
-    email: (school.email || 'info@dhakaacademy.edu.bd').slice(0, 150),
-    academicYear: school.academicYear.slice(0, 20),
-    principalNameBn: (school.branding?.principalNameBn || principalStaff?.nameBn || 'অধ্যক্ষ মোঃ আবদুর রহমান').slice(0, 120),
-    principalNameEn: (school.branding?.principalNameEn || principalStaff?.nameEn || 'Principal Md. Abdur Rahman').slice(0, 120),
-    principalMessageBn:
-      'মানসম্মত শিক্ষা, নৈতিক মূল্যবোধ এবং আধুনিক ডিজিটাল ব্যবস্থাপনার সমন্বয়ে প্রতিটি শিক্ষার্থীকে আগামীর যোগ্য নাগরিক হিসেবে গড়ে তোলাই আমাদের লক্ষ্য। অভিভাবক, শিক্ষক ও প্রশাসনের স্বচ্ছ সংযোগ আমাদের বিদ্যালয়কে একটি আধুনিক মডেল শিক্ষা প্রতিষ্ঠানে পরিণত করেছে।',
-    principalMessageEn:
-      'Our mission is to combine academic rigor, moral character, and transparent digital governance so every student thrives. Through real-time attendance, board-standard assessment, and open guardian collaboration, we uphold a model school standard.',
-    admissionOpen: true,
-    admissionDeadline: `${school.academicYear || '2026'}-12-31`,
-    admissionFeeDefault: 500,
-    admissionClasses: ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'],
-    stats: {
-      totalStudents: activeStudents.length,
-      totalTeachers: activeTeachers.length,
-      passRatePercent,
-      activeClasses,
-    },
-    publicNotices,
-    sampleVerificationCodes: Array.from(new Set(syncedCodes)).slice(0, 6),
-    linkedUserUids,
-    updatedAt: serverTimestamp(),
-  };
-
-  if (existingPortal.exists()) {
-    await updateDoc(portalRef, portalFields);
-  } else {
-    await setDoc(portalRef, {
-      schoolId,
-      ownerUid,
-      ...portalFields,
-      createdAt: serverTimestamp(),
-    });
+    if (ok) syncedVerifications += 1;
   }
 
   return { syncedVerifications };

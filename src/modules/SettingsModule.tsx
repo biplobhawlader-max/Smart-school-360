@@ -24,12 +24,12 @@ export const SettingsModule: React.FC = () => {
   } = useSchool();
 
   const [schoolForm, setSchoolForm] = useState({
-    nameBn: data.school?.nameBn || 'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
-    nameEn: data.school?.nameEn || 'The Dhaka Academy High School',
-    eiin: data.school?.eiin || 'EIIN-197116',
+    nameBn: data.school?.nameBn || "Dreamer's School & College",
+    nameEn: data.school?.nameEn || "Dreamer's School & College",
+    eiin: data.school?.eiin || 'EIIN-161971',
     academicYear: data.school?.academicYear || '2026',
     phone: data.school?.phone || '+880 1711-004582',
-    email: data.school?.email || 'info@dhakaacademy.edu.bd',
+    email: data.school?.email || 'info@dreamersschool.edu.bd',
     address: data.school?.address || 'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৯',
   });
 

@@ -30,13 +30,21 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useSchool } from '../context/SchoolContext';
-import { DEFAULT_SCHOOL_ID } from '../lib/firebase';
+import {
+  DEFAULT_SCHOOL_EIIN,
+  DEFAULT_SCHOOL_EMAIL,
+  DEFAULT_SCHOOL_ID,
+  DEFAULT_SCHOOL_NAME_BN,
+  DEFAULT_SCHOOL_NAME_EN,
+  resolveGlobalSchoolName,
+} from '../lib/firebase';
 import {
   fetchPublicPortalSnapshot,
   lookupPublicVerification,
   normalizeVerificationCode,
   PENDING_PUBLIC_ADMISSION_KEY,
   PendingPublicAdmissionDraft,
+  subscribePublicPortalSnapshot,
 } from '../lib/publicPortalSync';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
@@ -55,14 +63,14 @@ interface PublicSchoolPortalProps {
 
 const DEFAULT_PUBLIC_SNAPSHOT: Omit<PublicPortalSnapshot, 'ownerUid' | 'linkedUserUids'> = {
   schoolId: DEFAULT_SCHOOL_ID,
-  nameBn: 'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
-  nameEn: 'The Dhaka Academy High School',
-  eiin: 'EIIN-197116',
+  nameBn: DEFAULT_SCHOOL_NAME_BN,
+  nameEn: DEFAULT_SCHOOL_NAME_EN,
+  eiin: DEFAULT_SCHOOL_EIIN,
   boardName: 'মাধ্যমিক ও উচ্চমাধ্যমিক শিক্ষা বোর্ড, ঢাকা',
   establishedYear: '1998',
   address: 'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৯',
   phone: '+880 1711-004582',
-  email: 'info@dhakaacademy.edu.bd',
+  email: DEFAULT_SCHOOL_EMAIL,
   academicYear: '2026',
   principalNameBn: 'অধ্যক্ষ মোঃ আবদুর রহমান',
   principalNameEn: 'Principal Md. Abdur Rahman',
@@ -165,20 +173,15 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   const [tvSlideIdx, setTvSlideIdx] = useState(0);
   const [tvPaused, setTvPaused] = useState(false);
 
-  // Load non-PII public_portal/{schoolId} on mount
+  // Subscribe to live non-PII public_portal/{schoolId} so every device gets instant global updates
   useEffect(() => {
-    let active = true;
     setLoadingSnapshot(true);
-    void fetchPublicPortalSnapshot(schoolId || DEFAULT_SCHOOL_ID)
-      .then((snap) => {
-        if (active) setPublicSnapshot(snap);
-      })
-      .finally(() => {
-        if (active) setLoadingSnapshot(false);
-      });
-    return () => {
-      active = false;
-    };
+    const unsub = subscribePublicPortalSnapshot(
+      schoolId || DEFAULT_SCHOOL_ID,
+      (snap) => setPublicSnapshot(snap),
+      () => setLoadingSnapshot(false)
+    );
+    return () => unsub();
   }, [schoolId]);
 
   // Auto-run verification if ?verify=CODE was present in URL
@@ -225,8 +228,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
       return {
         ...DEFAULT_PUBLIC_SNAPSHOT,
         ...publicSnapshot,
-        nameBn: data.school.nameBn || DEFAULT_PUBLIC_SNAPSHOT.nameBn,
-        nameEn: data.school.nameEn || DEFAULT_PUBLIC_SNAPSHOT.nameEn,
+        nameBn: resolveGlobalSchoolName(data.school.nameBn, DEFAULT_SCHOOL_NAME_BN),
+        nameEn: resolveGlobalSchoolName(data.school.nameEn, DEFAULT_SCHOOL_NAME_EN),
         eiin: data.school.eiin || DEFAULT_PUBLIC_SNAPSHOT.eiin,
         address: data.school.address || DEFAULT_PUBLIC_SNAPSHOT.address,
         phone: data.school.phone || DEFAULT_PUBLIC_SNAPSHOT.phone,
@@ -253,6 +256,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
       return {
         ...DEFAULT_PUBLIC_SNAPSHOT,
         ...publicSnapshot,
+        nameBn: resolveGlobalSchoolName(publicSnapshot.nameBn, DEFAULT_SCHOOL_NAME_BN),
+        nameEn: resolveGlobalSchoolName(publicSnapshot.nameEn, DEFAULT_SCHOOL_NAME_EN),
         stats: publicSnapshot.stats || DEFAULT_PUBLIC_SNAPSHOT.stats,
         publicNotices: publicSnapshot.publicNotices || [],
         sampleVerificationCodes: publicSnapshot.sampleVerificationCodes || [],

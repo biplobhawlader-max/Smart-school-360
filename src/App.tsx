@@ -663,7 +663,7 @@ const WorkspaceShell: React.FC = () => {
                   ? data.school.eiin.toUpperCase().startsWith('EIIN')
                     ? data.school.eiin
                     : `EIIN-${data.school.eiin}`
-                  : 'EIIN-197116'}
+                  : 'EIIN-161971'}
               </div>
             </div>
           )}

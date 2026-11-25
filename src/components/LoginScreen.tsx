@@ -177,7 +177,7 @@ export const LoginScreen: React.FC = () => {
             <div className="relative overflow-hidden rounded-2xl w-full flex-1 bg-slate-900">
               <img
                 src={ASSETS.campusHero}
-                alt="The Dhaka Academy modern school campus"
+                alt="Dreamer's School & College modern school campus"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />

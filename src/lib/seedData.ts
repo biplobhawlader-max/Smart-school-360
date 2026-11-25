@@ -26,12 +26,12 @@ export async function seedInitialSchoolData(uid: string, userEmail: string, user
     if (!schoolSnap.exists()) {
       await setDoc(schoolRef, {
         ...base,
-        nameBn: 'ঢাকা একাডেমি উচ্চ বিদ্যালয়',
-        nameEn: 'The Dhaka Academy High School',
-        eiin: 'EIIN-197116',
+        nameBn: "Dreamer's School & College",
+        nameEn: "Dreamer's School & College",
+        eiin: 'EIIN-161971',
         address: 'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৯',
         phone: '+880 1711-004582',
-        email: 'info@dhakaacademy.edu.bd',
+        email: 'info@dreamersschool.edu.bd',
         academicYear: '2026',
         gradingScale: DEFAULT_NCTB_GRADING,
         integrations: {
@@ -52,7 +52,7 @@ export async function seedInitialSchoolData(uid: string, userEmail: string, user
         ...base,
         uid,
         name: (userName || 'School Administrator').slice(0, 120),
-        email: (userEmail || 'admin@dhakaacademy.edu.bd').slice(0, 200),
+        email: (userEmail || 'admin@dreamersschool.edu.bd').slice(0, 200),
         role: 'super_admin',
         status: 'active',
       });
@@ -564,7 +564,7 @@ export async function seedInitialSchoolData(uid: string, userEmail: string, user
       actorRole: 'super_admin',
       action: 'INITIALIZE_TENANT',
       module: 'Settings',
-      details: 'ঢাকা একাডেমি উচ্চ বিদ্যালয় (EIIN-197116) এর ক্লাউড ডাটাবেস প্রস্তুত করা হয়েছে।',
+      details: "Dreamer's School & College (EIIN-161971) এর ক্লাউড ডাটাবেস প্রস্তুত করা হয়েছে।",
       createdAt: serverTimestamp(),
     });
 
