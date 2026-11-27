@@ -92,6 +92,7 @@ export const SuperAdminAccessPanel: React.FC = () => {
     data,
     language,
     isSuperAdmin,
+    isMainCampusActive,
     effectiveRole,
     currentMember,
     createRoleInvite,
@@ -99,6 +100,14 @@ export const SuperAdminAccessPanel: React.FC = () => {
     updateMemberAccess,
     pushToast,
   } = useSchool();
+
+  const visibleConfigurableModules = useMemo(
+    () =>
+      isMainCampusActive
+        ? CONFIGURABLE_MODULES
+        : CONFIGURABLE_MODULES.filter((mod) => mod !== 'campuses'),
+    [isMainCampusActive]
+  );
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -580,7 +589,7 @@ export const SuperAdminAccessPanel: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-              {CONFIGURABLE_MODULES.map((mod) => {
+              {visibleConfigurableModules.map((mod) => {
                 const checked = newAdminForm.allowedModules.includes(mod);
                 return (
                   <label
@@ -958,7 +967,7 @@ export const SuperAdminAccessPanel: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {CONFIGURABLE_MODULES.map((mod) => {
+                {visibleConfigurableModules.map((mod) => {
                   const checked = editDraft.allowedModules.includes(mod);
                   return (
                     <label

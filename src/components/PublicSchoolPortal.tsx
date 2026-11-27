@@ -56,6 +56,7 @@ import {
   PublicVerificationDoc,
 } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { PublicHeroSlider } from './PublicHeroSlider';
 import { TvBroadcastClock } from './TvBroadcastClock';
 import { TvEventShowcaseSlide, TvNextEventMiniCard } from './TvEventShowcaseSlide';
 
@@ -132,7 +133,6 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   const [tvMode, setTvMode] = useState<boolean>(autoLaunchTv);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
-  const [campusImgFailed, setCampusImgFailed] = useState(false);
   const [principalImgFailed, setPrincipalImgFailed] = useState(false);
 
   // Live Public Snapshot from Firestore (falls back cleanly to live authenticated data in preview mode or defaults)
@@ -1263,56 +1263,18 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                 </div>
               </div>
 
-              {/* Right Focal Visual */}
+              {/* Right Focal Visual — Dynamic Campus Slider with Random Transitions */}
               <div className="lg:col-span-6 flex">
-                <div className="relative w-full min-h-[320px] lg:min-h-[430px] rounded-3xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900">
-                  {!campusImgFailed ? (
-                    <img
-                      src={ASSETS.campusHero}
-                      alt={`${effectivePortal.nameEn} campus`}
-                      referrerPolicy="no-referrer"
-                      onError={() => setCampusImgFailed(true)}
-                      className="w-full h-full lg:h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-orange-950 flex flex-col items-center justify-center p-8 text-center">
-                      <Building2 className="w-14 h-14 text-orange-400 mb-3" />
-                      <p className="font-display text-xl font-bold text-white">
-                        {schoolDisplayName}
-                      </p>
-                      <p className="text-xs text-slate-300 mt-1">{eiinLabel}</p>
-                    </div>
-                  )}
-
-                  {/* Measured contrast scrim */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent flex flex-col justify-end p-6 sm:p-8">
-                    <div className="flex flex-wrap items-end justify-between gap-4">
-                      <div>
-                        <p className="text-xs font-medium text-orange-300">
-                          {effectivePortal.admissionOpen
-                            ? language === 'bn'
-                              ? `ভর্তি চলছে · শিক্ষাবর্ষ ${effectivePortal.academicYear}`
-                              : `Admissions Open · Session ${effectivePortal.academicYear}`
-                            : language === 'bn'
-                            ? `শিক্ষাবর্ষ ${effectivePortal.academicYear}`
-                            : `Academic Session ${effectivePortal.academicYear}`}
-                        </p>
-                        <h2 className="mt-1 font-display text-xl sm:text-2xl font-bold text-white">
-                          {schoolDisplayName}
-                        </h2>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setTvMode(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/20 px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Monitor className="w-3.5 h-3.5" />
-                        {language === 'bn' ? 'রিসেপশন টিভি মোড' : 'Reception TV Mode'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <PublicHeroSlider
+                  schoolDisplayName={schoolDisplayName}
+                  schoolNameEn={effectivePortal.nameEn}
+                  eiinLabel={eiinLabel}
+                  academicYear={effectivePortal.academicYear}
+                  admissionOpen={effectivePortal.admissionOpen}
+                  language={language}
+                  publicEvents={publicEvents}
+                  onOpenTvMode={() => setTvMode(true)}
+                />
               </div>
             </section>
 

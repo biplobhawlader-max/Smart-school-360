@@ -7,12 +7,14 @@ import {
   Edit3,
   Globe,
   LayoutGrid,
+  Lock,
   Megaphone,
   Monitor,
   Plus,
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Table2,
   Trash2,
   UserCheck,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { CreateCampusInput, useSchool } from '../context/SchoolContext';
 import { BRAND_THEME_PRESETS } from '../lib/brandingTheme';
+import { DEFAULT_SCHOOL_ID } from '../lib/firebase';
 import {
   CAMPUS_STATUS_OPTIONS,
   CAMPUS_TYPE_OPTIONS,
@@ -69,6 +72,8 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
   const {
     campuses,
     campusesLoading,
+    isMainCampusActive,
+    hasMainCampusControl,
     canManageCampuses,
     campusMetrics,
     metricsLoading,
@@ -475,6 +480,48 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
       : activeCampus.nameEn || activeCampus.nameBn
     : '';
 
+  // Enforce Main Campus exclusive control gate
+  if (!hasMainCampusControl || !isMainCampusActive) {
+    return (
+      <div className="glass-card rounded-2xl p-8 sm:p-10 border border-slate-200/70 dark:border-white/10 max-w-2xl mx-auto text-center space-y-4">
+        <div className="w-12 h-12 rounded-2xl bg-orange-500/12 dark:bg-orange-400/15 text-orange-700 dark:text-orange-300 flex items-center justify-center mx-auto">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+          {language === 'bn'
+            ? 'মাল্টিক্যাম্পাস হাবের নিয়ন্ত্রণ শুধুমাত্র মূল ক্যাম্পাসের অধীনে'
+            : 'Multi-Campus Hub Control Is Restricted to the Main Campus'}
+        </h2>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg mx-auto">
+          {language === 'bn'
+            ? 'নতুন শাখা চালু, ক্যাম্পাস সম্পাদনা, আন্তঃক্যাম্পাস শিক্ষার্থী স্থানান্তর ও গ্রুপ নোটিশ ব্রডকাস্টের কেন্দ্রীয় নিয়ন্ত্রণ শুধুমাত্র মূল ক্যাম্পাস (Main Campus HQ) থেকে পরিচালিত হয়।'
+            : 'Branch provisioning, campus governance, inter-campus transfers, and group-wide broadcasts are controlled exclusively from the Main Campus headquarters.'}
+        </p>
+        <div className="pt-2 flex items-center justify-center gap-3 flex-wrap">
+          {hasMainCampusControl && !isMainCampusActive && (
+            <button
+              type="button"
+              onClick={() => switchCampus(DEFAULT_SCHOOL_ID)}
+              className="inline-flex items-center gap-2 rounded-xl btn-3d-orange px-5 py-2.5 text-xs font-semibold cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>
+                {language === 'bn' ? 'মূল ক্যাম্পাস (Main Campus)-এ ফিরুন' : 'Return to Main Campus'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate?.('dashboard')}
+            className="rounded-xl glass-control px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+          >
+            {language === 'bn' ? 'ড্যাশবোর্ডে ফিরুন' : 'Back to Dashboard'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header Row */}
@@ -482,7 +529,11 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
         <div className="min-w-0">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {groupDisplayName}
-            {activeCampusName ? ` · ${language === 'bn' ? 'বর্তমান ক্যাম্পাস:' : 'Active:'} ${activeCampusName}` : ''}
+            {' · '}
+            <span className="text-orange-700 dark:text-orange-300 font-semibold">
+              {language === 'bn' ? 'মূল ক্যাম্পাস কেন্দ্রীয় নিয়ন্ত্রণ' : 'Main Campus Central Control'}
+            </span>
+            {activeCampusName ? ` · ${activeCampusName}` : ''}
           </div>
           <h2 className="mt-0.5 font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
             {language === 'bn' ? 'মাল্টিক্যাম্পাস অপারেশনস হাব' : 'Multi-Campus Operations Hub'}

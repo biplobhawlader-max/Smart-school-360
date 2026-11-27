@@ -75,8 +75,28 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/schools/$(schoolId)/members/$(request.auth.uid)).data.role;
     }
 
+    function isMainCampusAdmin() {
+      return isBootstrapAdmin()
+        || (
+          isVerified()
+          && exists(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid)).data.status == 'active'
+          && get(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid)).data.role in ['super_admin', 'principal', 'vice_principal', 'admin']
+        );
+    }
+
+    function isMainCampusSuperAdmin() {
+      return isBootstrapAdmin()
+        || (
+          isVerified()
+          && exists(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid))
+          && get(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid)).data.status == 'active'
+          && get(/databases/$(database)/documents/schools/school_dhaka_academy_01/members/$(request.auth.uid)).data.role == 'super_admin'
+        );
+    }
+
     function isSuperAdmin(schoolId) {
-      return isBootstrapAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) == 'super_admin');
+      return isMainCampusSuperAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) == 'super_admin');
     }
 
     function isAdminTierRole(role) {
@@ -84,11 +104,11 @@ service cloud.firestore {
     }
 
     function isSchoolAdmin(schoolId) {
-      return isBootstrapAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) in ['super_admin', 'principal', 'vice_principal', 'admin']);
+      return isMainCampusAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) in ['super_admin', 'principal', 'vice_principal', 'admin']);
     }
 
     function isSchoolStaff(schoolId) {
-      return isBootstrapAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) in ['super_admin', 'principal', 'vice_principal', 'admin', 'teacher', 'accountant', 'librarian', 'hr_manager', 'transport_manager']);
+      return isMainCampusAdmin() || (isActiveSchoolMember(schoolId) && schoolRole(schoolId) in ['super_admin', 'principal', 'vice_principal', 'admin', 'teacher', 'accountant', 'librarian', 'hr_manager', 'transport_manager']);
     }
 
     function hasValidRoleInvite(schoolId, inviteId, targetRole) {
@@ -854,22 +874,32 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isBootstrapAdmin();
     }
 
-    // 2. Schools (Multi-Tenant Root)
+    // 2. Schools (Multi-Tenant Root — Multi-Campus Governance Strictly Controlled by Main Campus)
     match /schools/{schoolId} {
-      allow get: if isValidId(schoolId) && (isBootstrapAdmin() || isSchoolMember(schoolId));
+      allow get: if isValidId(schoolId) && (isMainCampusAdmin() || isSchoolMember(schoolId));
       allow list: if canListTenantDoc();
       allow create: if isVerified() && isValidId(schoolId)
         && isValidSchool(incoming(), schoolId)
         && incoming().ownerUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isBootstrapAdmin();
+        && isMainCampusSuperAdmin();
       allow update: if isVerified() && isValidId(schoolId)
         && isValidSchool(incoming(), schoolId)
         && immutableTenantFields()
-        && isSchoolAdmin(schoolId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt']);
-      allow delete: if isValidId(schoolId) && isBootstrapAdmin();
+        && (
+          (
+            isMainCampusAdmin()
+            && (schoolId != 'school_dhaka_academy_01' || !('isMainCampus' in incoming()) || incoming().isMainCampus == true)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
+          ) || (
+            isSchoolAdmin(schoolId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(schoolId)
+        && schoolId != 'school_dhaka_academy_01'
+        && isMainCampusSuperAdmin();
 
       // 3. School Members (Super Admin Hierarchy + Delegated Admin Permissions)
       match /members/{memberId} {

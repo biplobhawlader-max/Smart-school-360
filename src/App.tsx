@@ -44,6 +44,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { NAV_LABELS, t } from './i18n';
 import { applyBrandTheme } from './lib/brandingTheme';
+import { DEFAULT_SCHOOL_ID } from './lib/firebase';
 import { formatBDDate, ROLE_LABELS, ROLE_PERMISSIONS } from './lib/utils';
 import { AcademicsModule } from './modules/AcademicsModule';
 import { AdmissionsModule } from './modules/AdmissionsModule';
@@ -167,7 +168,12 @@ const WorkspaceShell: React.FC = () => {
     seeding,
     pushPermission,
     requestPushPermission,
+    isMainCampusActive,
+    hasMainCampusControl,
+    switchCampus,
   } = useSchool();
+
+  const [pendingOpenCampusHub, setPendingOpenCampusHub] = useState(false);
 
   const [initialVerifyCode] = useState<string>(() => {
     try {
@@ -225,6 +231,7 @@ const WorkspaceShell: React.FC = () => {
 
   const allowedModules = useMemo(() => {
     const roleDefaults = ROLE_PERMISSIONS[effectiveRole] || ['dashboard'];
+    let resolved = roleDefaults;
     if (
       !previewRole &&
       effectiveRole !== 'super_admin' &&
@@ -232,16 +239,25 @@ const WorkspaceShell: React.FC = () => {
       currentMember.allowedModules.length > 0
     ) {
       const delegated = new Set<ModuleKey>(['dashboard', ...currentMember.allowedModules]);
-      return roleDefaults.filter((mod) => delegated.has(mod));
+      resolved = roleDefaults.filter((mod) => delegated.has(mod));
     }
-    return roleDefaults;
-  }, [effectiveRole, previewRole, currentMember?.allowedModules]);
+    // Multi-Campus Hub control belongs strictly to the Main Campus
+    if (!hasMainCampusControl || !isMainCampusActive) {
+      resolved = resolved.filter((mod) => mod !== 'campuses');
+    }
+    return resolved;
+  }, [effectiveRole, previewRole, currentMember?.allowedModules, hasMainCampusControl, isMainCampusActive]);
 
   useEffect(() => {
+    if (pendingOpenCampusHub && isMainCampusActive && allowedModules.includes('campuses')) {
+      setPendingOpenCampusHub(false);
+      setActiveModule('campuses');
+      return;
+    }
     if (!allowedModules.includes(activeModule)) {
       setActiveModule('dashboard');
     }
-  }, [allowedModules, activeModule]);
+  }, [allowedModules, activeModule, pendingOpenCampusHub, isMainCampusActive]);
 
   // Apply school's institutional color theme preset live
   useEffect(() => {
@@ -516,10 +532,15 @@ const WorkspaceShell: React.FC = () => {
       {/* Active Campus Switcher */}
       <CampusSwitcher
         collapsed={sidebarCollapsed}
-        canOpenHub={allowedModules.includes('campuses')}
+        canOpenHub={allowedModules.includes('campuses') || hasMainCampusControl}
         onOpenCampusHub={() => {
           setMobileMenuOpen(false);
-          handleNavigate('campuses');
+          if (isMainCampusActive) {
+            handleNavigate('campuses');
+          } else if (hasMainCampusControl) {
+            setPendingOpenCampusHub(true);
+            switchCampus(DEFAULT_SCHOOL_ID);
+          }
         }}
       />
 
@@ -767,6 +788,18 @@ const WorkspaceShell: React.FC = () => {
                 {schoolDisplayName}
                 {data.school?.campusCode ? ` (${data.school.campusCode})` : ''}
               </span>
+              {hasMainCampusControl && !isMainCampusActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingOpenCampusHub(true);
+                    switchCampus(DEFAULT_SCHOOL_ID);
+                  }}
+                  className="hidden md:inline-flex items-center gap-1 rounded-lg glass-control px-2 py-0.5 text-[11px] font-semibold text-orange-700 dark:text-orange-300 hover:border-orange-500/40 cursor-pointer whitespace-nowrap"
+                >
+                  {language === 'bn' ? 'মূল ক্যাম্পাস হাব' : 'Main Campus HQ'}
+                </button>
+              )}
               <span className="text-slate-400 dark:text-slate-600 hidden sm:inline">/</span>
               <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
                 {NAV_LABELS[activeModule][language]}

@@ -7,6 +7,38 @@ export const ASSETS = {
   principalAvatar: '/src/assets/images/avatar_principal_1795196615125.jpg',
   teacherAvatar: '/src/assets/images/avatar_teacher_1795196614456.jpg',
   studentAvatar: '/src/assets/images/avatar_student_1795196659210.jpg',
+  campusHeroSlides: [
+    {
+      id: 'main_campus',
+      src: '/src/assets/images/school_campus_hero_1795196615572.jpg',
+      captionBn: 'মূল একাডেমিক ভবন ও ক্যাম্পাস',
+      captionEn: 'Main Academic Building & Campus',
+    },
+    {
+      id: 'smart_classroom',
+      src: '/src/assets/images/campus_smart_classroom_1795772763931.jpg',
+      captionBn: 'স্মার্ট ডিজিটাল শ্রেণিকক্ষ',
+      captionEn: 'Interactive Smart Classrooms',
+    },
+    {
+      id: 'science_lab',
+      src: '/src/assets/images/campus_science_lab_1795772766843.jpg',
+      captionBn: 'আধুনিক বিজ্ঞান ও রোবোটিক্স ল্যাব',
+      captionEn: 'Modern Science & Robotics Lab',
+    },
+    {
+      id: 'library_hall',
+      src: '/src/assets/images/campus_library_hall_1795772767089.jpg',
+      captionBn: 'সমৃদ্ধ কেন্দ্রীয় লাইব্রেরি',
+      captionEn: 'Central Library & Reading Hall',
+    },
+    {
+      id: 'sports_courtyard',
+      src: '/src/assets/images/campus_sports_courtyard_1795772767943.jpg',
+      captionBn: 'সবুজ ক্যাম্পাস চত্বর ও খেলার মাঠ',
+      captionEn: 'Green Courtyard & Sports Field',
+    },
+  ],
 };
 
 export async function seedInitialSchoolData(uid: string, userEmail: string, userName: string, schoolId = DEFAULT_SCHOOL_ID) {

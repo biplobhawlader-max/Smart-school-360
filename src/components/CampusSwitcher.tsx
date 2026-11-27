@@ -29,10 +29,14 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
     language,
     switchCampus,
     canManageCampuses,
+    hasMainCampusControl,
+    isMainCampusActive,
   } = useSchool();
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const canSwitchAcrossCampuses = hasMainCampusControl || campuses.length > 1;
 
   useEffect(() => {
     if (!open) return;
@@ -68,6 +72,40 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
 
   const activeCity = activeCampus?.campusCity || '';
   const totalCount = Math.max(campuses.length, activeCampus ? 1 : 0);
+
+  // Branch-only users without multi-campus authority see a clean static campus identity card
+  if (!canSwitchAcrossCampuses) {
+    return (
+      <div className="px-3 pt-3 pb-0.5 shrink-0">
+        <div
+          title={collapsed ? `${activeName} (${activeCode})` : undefined}
+          className={`w-full flex items-center gap-2.5 rounded-xl glass-control px-2.5 py-2 ${
+            collapsed ? 'justify-center px-2' : ''
+          }`}
+        >
+          <div className="w-7 h-7 rounded-lg bg-orange-500/12 dark:bg-orange-400/15 text-orange-700 dark:text-orange-300 flex items-center justify-center shrink-0">
+            <Building2 className="w-3.5 h-3.5" />
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                {activeName}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                <span className="font-mono uppercase">{activeCode}</span>
+                {activeCity && (
+                  <>
+                    <span>·</span>
+                    <span className="truncate">{activeCity}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={containerRef} className="relative px-3 pt-3 pb-0.5 shrink-0">
@@ -105,7 +143,9 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
                 )}
                 <span>·</span>
                 <span className="tabular-nums">
-                  {language === 'bn' ? `${totalCount} ক্যাম্পাস` : `${totalCount} ${totalCount === 1 ? 'campus' : 'campuses'}`}
+                  {language === 'bn'
+                    ? `${totalCount} ক্যাম্পাস`
+                    : `${totalCount} ${totalCount === 1 ? 'campus' : 'campuses'}`}
                 </span>
               </div>
             </div>
@@ -191,7 +231,13 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
                       <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1 flex-wrap">
                         <span className="font-mono uppercase">{code}</span>
                         <span>·</span>
-                        <span>{getCampusTypeLabel(campus.campusType, language)}</span>
+                        <span>
+                          {isMain
+                            ? language === 'bn'
+                              ? 'মূল ক্যাম্পাস (HQ)'
+                              : 'Main Campus (HQ)'
+                            : getCampusTypeLabel(campus.campusType, language)}
+                        </span>
                         {campus.campusCity && (
                           <>
                             <span>·</span>
@@ -212,7 +258,7 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
             )}
           </div>
 
-          {canOpenHub && (
+          {canOpenHub && hasMainCampusControl && (
             <div className="p-2 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/60 dark:bg-slate-900/40">
               <button
                 type="button"
@@ -222,11 +268,23 @@ export const CampusSwitcher: React.FC<CampusSwitcherProps> = ({
                 }}
                 className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-500/10 transition-colors cursor-pointer"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  {canManageCampuses ? <Plus className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
-                  {language === 'bn' ? 'মাল্টিক্যাম্পাস হাব খুলুন' : 'Open Multi-Campus Hub'}
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  {canManageCampuses ? (
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isMainCampusActive
+                      ? language === 'bn'
+                        ? 'মাল্টিক্যাম্পাস হাব খুলুন'
+                        : 'Open Multi-Campus Hub'
+                      : language === 'bn'
+                      ? 'মূল ক্যাম্পাস ও হাব খুলুন'
+                      : 'Return to Main Campus Hub'}
+                  </span>
                 </span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
               </button>
             </div>
           )}

@@ -138,6 +138,8 @@ interface SchoolContextValue {
   schoolId: string;
   campuses: School[];
   campusesLoading: boolean;
+  isMainCampusActive: boolean;
+  hasMainCampusControl: boolean;
   canManageCampuses: boolean;
   campusMetrics: Record<string, CampusMetricsSummary>;
   metricsLoading: boolean;
@@ -310,6 +312,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [currentMember, setCurrentMember] = useState<SchoolMember | null>(null);
+  const [mainCampusMember, setMainCampusMember] = useState<SchoolMember | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -403,11 +406,22 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const isBootstrap =
     !!firebaseUser?.emailVerified &&
     firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const isMainCampusActive =
+    schoolId === DEFAULT_SCHOOL_ID || Boolean(data.school?.isMainCampus);
+  const isMainCampusSuperAdmin =
+    isBootstrap ||
+    (mainCampusMember?.status === 'active' && mainCampusMember.role === 'super_admin');
+  const hasMainCampusControl =
+    isBootstrap ||
+    (mainCampusMember?.status === 'active' && ADMIN_ROLES.includes(mainCampusMember.role));
   const actualRole: UserRole = isBootstrap
     ? 'super_admin'
-    : currentMember?.role || profile?.role || 'parent';
+    : currentMember?.role ||
+      (hasMainCampusControl && mainCampusMember?.role ? mainCampusMember.role : null) ||
+      profile?.role ||
+      'parent';
   const canSwitchRole = actualRole === 'super_admin';
-  const canManageCampuses = isBootstrap;
+  const canManageCampuses = isMainCampusSuperAdmin && isMainCampusActive;
   const effectiveRole: UserRole = canSwitchRole && previewRole ? previewRole : actualRole;
   const isSuperAdmin = effectiveRole === 'super_admin';
 
@@ -418,6 +432,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!user) {
         setProfile(null);
         setCurrentMember(null);
+        setMainCampusMember(null);
         setData({ ...initialData, loading: false });
         setAuthReady(true);
         return;
@@ -598,6 +613,25 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     return () => unsubscribe();
   }, [language, pushToast]);
+
+  // 1a. Authoritative Main Campus Membership Listener (tracks central HQ control even while inspecting a branch)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setMainCampusMember(null);
+      return;
+    }
+    const mainMemberRef = doc(db, 'schools', DEFAULT_SCHOOL_ID, 'members', firebaseUser.uid);
+    const unsub = onSnapshot(
+      mainMemberRef,
+      (snap) => {
+        setMainCampusMember(snap.exists() ? ({ id: snap.id, ...snap.data() } as SchoolMember) : null);
+      },
+      () => {
+        setMainCampusMember(null);
+      }
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser]);
 
   // 1b. Real-Time Multi-Campus Directory Subscription (all accessible campuses for this user)
   useEffect(() => {
@@ -1508,11 +1542,11 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const createCampus = useCallback(
     async (payload: CreateCampusInput): Promise<string> => {
       if (!firebaseUser) throw new Error('Not authenticated');
-      if (!isBootstrap) {
+      if (!isMainCampusSuperAdmin || !isMainCampusActive) {
         throw new Error(
           language === 'bn'
-            ? 'শুধুমাত্র কেন্দ্রীয় সুপার অ্যাডমিন নতুন ক্যাম্পাস তৈরি করতে পারবেন।'
-            : 'Only the central Super Admin can provision new campuses.'
+            ? 'শুধুমাত্র মূল ক্যাম্পাস (Main Campus) থেকে সুপার অ্যাডমিন নতুন শাখা ক্যাম্পাস তৈরি করতে পারবেন।'
+            : 'Only the Main Campus Super Admin operating from the Main Campus can provision new branch campuses.'
         );
       }
 
@@ -1532,6 +1566,15 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         DEFAULT_SCHOOL_NAME_EN
       ).slice(0, 160);
 
+      const mainAdminUids = Array.from(
+        new Set<string>([
+          firebaseUser.uid,
+          ...data.members
+            .filter((m) => m.status === 'active' && ADMIN_ROLES.includes(m.role) && m.uid)
+            .map((m) => m.uid),
+        ])
+      ).slice(0, 50);
+
       const schoolDocPayload: Record<string, unknown> = {
         schoolId: newCampusId,
         nameBn,
@@ -1549,7 +1592,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         parentGroupName,
         isMainCampus: false,
         ownerUid: firebaseUser.uid,
-        linkedUserUids: [firebaseUser.uid],
+        linkedUserUids: mainAdminUids,
         gradingScale: data.school?.gradingScale || DEFAULT_NCTB_GRADING,
         branding: {
           themePreset: payload.themePreset || data.school?.branding?.themePreset || 'sunset_orange',
@@ -1641,12 +1684,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return newCampusId;
     },
-    [firebaseUser, isBootstrap, language, campuses.length, data.school, logAudit, pushToast]
+    [firebaseUser, isMainCampusSuperAdmin, isMainCampusActive, language, campuses.length, data.school, data.members, logAudit, pushToast]
   );
 
   const updateCampusDetails = useCallback(
     async (targetCampusId: string, updates: Partial<School>) => {
       if (!firebaseUser) throw new Error('Not authenticated');
+      if (!hasMainCampusControl || !isMainCampusActive) {
+        throw new Error(
+          language === 'bn'
+            ? 'ক্যাম্পাস পরিচালনা ও সম্পাদনার নিয়ন্ত্রণ শুধুমাত্র মূল ক্যাম্পাসের কাছে সংরক্ষিত।'
+            : 'Campus governance updates are restricted strictly to the Main Campus.'
+        );
+      }
       const allowedKeys: Array<keyof School> = [
         'nameBn',
         'nameEn',
@@ -1676,13 +1726,17 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         type: 'success',
       });
     },
-    [firebaseUser, logAudit, pushToast, language]
+    [firebaseUser, hasMainCampusControl, isMainCampusActive, logAudit, pushToast, language]
   );
 
   const deleteCampus = useCallback(
     async (targetCampusId: string) => {
-      if (!firebaseUser || !isBootstrap) {
-        throw new Error(language === 'bn' ? 'অনুমতি নেই' : 'Permission denied');
+      if (!firebaseUser || !isMainCampusSuperAdmin || !isMainCampusActive) {
+        throw new Error(
+          language === 'bn'
+            ? 'শুধুমাত্র মূল ক্যাম্পাসের সুপার অ্যাডমিন শাখা মুছতে পারবেন।'
+            : 'Only the Main Campus Super Admin can delete branch campuses.'
+        );
       }
       const target = campuses.find((c) => c.id === targetCampusId);
       if (!target || isMainCampusDoc(target)) {
@@ -1708,7 +1762,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         type: 'info',
       });
     },
-    [firebaseUser, isBootstrap, campuses, schoolId, logAudit, pushToast, language]
+    [firebaseUser, isMainCampusSuperAdmin, isMainCampusActive, campuses, schoolId, logAudit, pushToast, language]
   );
 
   const refreshAllCampusMetrics = useCallback(async (): Promise<Record<string, CampusMetricsSummary>> => {
@@ -1738,6 +1792,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       targetRoll: number;
     }) => {
       if (!firebaseUser) throw new Error('Not authenticated');
+      if (!hasMainCampusControl || !isMainCampusActive) {
+        throw new Error(
+          language === 'bn'
+            ? 'আন্তঃক্যাম্পাস শিক্ষার্থী স্থানান্তর শুধুমাত্র মূল ক্যাম্পাস থেকে করা যাবে।'
+            : 'Inter-campus student transfers can only be executed from the Main Campus.'
+        );
+      }
       const targetCampus = campuses.find((c) => c.id === params.targetCampusId);
       if (!targetCampus) throw new Error('Destination campus not found');
       const sourceName = data.school?.nameEn || data.school?.nameBn || schoolId;
@@ -1769,7 +1830,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       return res;
     },
-    [firebaseUser, campuses, data.school, schoolId, effectiveRole, pushToast, language]
+    [firebaseUser, hasMainCampusControl, isMainCampusActive, campuses, data.school, schoolId, effectiveRole, pushToast, language]
   );
 
   const broadcastNoticeToCampuses = useCallback(
@@ -1781,6 +1842,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audience: Notice['audience'];
     }) => {
       if (!firebaseUser) throw new Error('Not authenticated');
+      if (!hasMainCampusControl || !isMainCampusActive) {
+        throw new Error(
+          language === 'bn'
+            ? 'গ্রুপ-ওয়াইড নোটিশ ব্রডকাস্ট শুধুমাত্র মূল ক্যাম্পাস থেকে করা যাবে।'
+            : 'Group-wide notice broadcast can only be sent from the Main Campus.'
+        );
+      }
       const res = await executeGroupNoticeBroadcast({
         ...params,
         authorName: firebaseUser.displayName || firebaseUser.email || 'Central Administration',
@@ -1797,7 +1865,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       return res;
     },
-    [firebaseUser, effectiveRole, pushToast, language]
+    [firebaseUser, hasMainCampusControl, isMainCampusActive, effectiveRole, pushToast, language]
   );
 
   return (
@@ -1824,6 +1892,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         schoolId,
         campuses,
         campusesLoading,
+        isMainCampusActive,
+        hasMainCampusControl,
         canManageCampuses,
         campusMetrics,
         metricsLoading,
