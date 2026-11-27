@@ -4,6 +4,7 @@ import {
   Award,
   Bell,
   BookOpen,
+  Building2,
   CalendarDays,
   ClipboardCheck,
   FileBarChart2,
@@ -53,6 +54,7 @@ interface CommandResultItem {
 
 const MODULE_KEYWORDS: Record<ModuleKey, string> = {
   dashboard: 'home overview summary ড্যাশবোর্ড হোম',
+  campuses: 'campus branch multi campus transfer broadcast group ক্যাম্পাস শাখা মাল্টিক্যাম্পাস স্থানান্তর ব্রডকাস্ট',
   students: 'student learner roll admission roster শিক্ষার্থী ছাত্র ছাত্রী রোল',
   staff: 'teacher hr payroll salary leave employee শিক্ষক কর্মী বেতন ছুটি',
   attendance: 'qr present absent late visitor gate pass হাজিরা উপস্থিতি অনুপস্থিতি ভিজিটর গেট পাস',
@@ -72,6 +74,7 @@ const MODULE_KEYWORDS: Record<ModuleKey, string> = {
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  campuses: Building2,
   students: Users,
   staff: UserCheck,
   attendance: ClipboardCheck,

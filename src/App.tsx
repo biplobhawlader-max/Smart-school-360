@@ -35,6 +35,7 @@ import {
   Database,
   Globe,
 } from 'lucide-react';
+import { CampusSwitcher } from './components/CampusSwitcher';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -54,6 +55,7 @@ import { DashboardView } from './modules/DashboardView';
 import { ExamsModule } from './modules/ExamsModule';
 import { FinanceModule } from './modules/FinanceModule';
 import { LmsModule } from './modules/LmsModule';
+import { MultiCampusModule } from './modules/MultiCampusModule';
 import { NoticesModule } from './modules/NoticesModule';
 import { OperationsModule } from './modules/OperationsModule';
 import { ReportGeneratorModule } from './modules/ReportGeneratorModule';
@@ -64,6 +66,7 @@ import { ModuleKey, UserRole } from './types';
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  campuses: Building2,
   students: Users,
   staff: UserCheck,
   attendance: ClipboardCheck,
@@ -426,6 +429,8 @@ const WorkspaceShell: React.FC = () => {
     switch (activeModule) {
       case 'dashboard':
         return <DashboardView onNavigate={handleNavigate} />;
+      case 'campuses':
+        return <MultiCampusModule onNavigate={handleNavigate} />;
       case 'students':
         return <StudentsModule />;
       case 'staff':
@@ -508,8 +513,18 @@ const WorkspaceShell: React.FC = () => {
         </button>
       </div>
 
+      {/* Active Campus Switcher */}
+      <CampusSwitcher
+        collapsed={sidebarCollapsed}
+        canOpenHub={allowedModules.includes('campuses')}
+        onOpenCampusHub={() => {
+          setMobileMenuOpen(false);
+          handleNavigate('campuses');
+        }}
+      />
+
       {/* Quick Search Button inside Sidebar */}
-      <div className="px-3 pt-3 pb-1 shrink-0">
+      <div className="px-3 pt-2.5 pb-1 shrink-0">
         <button
           type="button"
           onClick={() => {
@@ -537,32 +552,60 @@ const WorkspaceShell: React.FC = () => {
 
       {/* Categorized Navigation List */}
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
-        {/* Pinned Dashboard Entry */}
-        {allowedModules.includes('dashboard') && (() => {
-          const DashIcon = MODULE_ICONS.dashboard;
-          const isActive = activeModule === 'dashboard';
-          return (
-            <button
-              type="button"
-              onClick={() => handleNavigate('dashboard')}
-              title={sidebarCollapsed ? NAV_LABELS.dashboard[language] : undefined}
-              className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
-                isActive
-                  ? 'btn-3d-orange font-semibold'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
-              } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
-            >
-              <DashIcon
-                className={`w-[18px] h-[18px] shrink-0 ${
-                  isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'
-                }`}
-              />
-              {!sidebarCollapsed && (
-                <span className="truncate">{NAV_LABELS.dashboard[language]}</span>
-              )}
-            </button>
-          );
-        })()}
+        {/* Pinned Dashboard & Multi-Campus Hub Entries */}
+        <div className="space-y-1">
+          {allowedModules.includes('dashboard') && (() => {
+            const DashIcon = MODULE_ICONS.dashboard;
+            const isActive = activeModule === 'dashboard';
+            return (
+              <button
+                type="button"
+                onClick={() => handleNavigate('dashboard')}
+                title={sidebarCollapsed ? NAV_LABELS.dashboard[language] : undefined}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                  isActive
+                    ? 'btn-3d-orange font-semibold'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
+                } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+              >
+                <DashIcon
+                  className={`w-[18px] h-[18px] shrink-0 ${
+                    isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'
+                  }`}
+                />
+                {!sidebarCollapsed && (
+                  <span className="truncate">{NAV_LABELS.dashboard[language]}</span>
+                )}
+              </button>
+            );
+          })()}
+
+          {allowedModules.includes('campuses') && (() => {
+            const CampusIcon = MODULE_ICONS.campuses;
+            const isActive = activeModule === 'campuses';
+            return (
+              <button
+                type="button"
+                onClick={() => handleNavigate('campuses')}
+                title={sidebarCollapsed ? NAV_LABELS.campuses[language] : undefined}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150 cursor-pointer ${
+                  isActive
+                    ? 'btn-3d-orange font-semibold'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-orange-50/80 dark:hover:bg-orange-500/10 hover:text-slate-950 dark:hover:text-white border border-transparent'
+                } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+              >
+                <CampusIcon
+                  className={`w-[17px] h-[17px] shrink-0 ${
+                    isActive ? 'text-white' : 'text-orange-600/85 dark:text-orange-400/90'
+                  }`}
+                />
+                {!sidebarCollapsed && (
+                  <span className="truncate">{NAV_LABELS.campuses[language]}</span>
+                )}
+              </button>
+            );
+          })()}
+        </div>
 
         {/* Collapsible Smart Module Groups */}
         {SIDEBAR_NAV_GROUPS.map((group) => {
@@ -720,8 +763,9 @@ const WorkspaceShell: React.FC = () => {
             </button>
             <div className="flex items-center gap-2 min-w-0">
               <Building2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 hidden sm:block" />
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-400 hidden sm:inline truncate max-w-[190px]">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-400 hidden sm:inline truncate max-w-[210px]">
                 {schoolDisplayName}
+                {data.school?.campusCode ? ` (${data.school.campusCode})` : ''}
               </span>
               <span className="text-slate-400 dark:text-slate-600 hidden sm:inline">/</span>
               <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">

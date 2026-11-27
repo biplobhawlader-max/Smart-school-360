@@ -38,13 +38,27 @@ import {
   syncPublicPortalAndVerifications,
   upsertPublicVerificationDoc,
 } from '../lib/publicPortalSync';
-import { getTodayISO, sanitizeId } from '../lib/utils';
 import {
+  ACTIVE_CAMPUS_STORAGE_KEY,
+  buildCampusId,
+  executeGroupNoticeBroadcast,
+  executeInterCampusStudentTransfer,
+  fetchCampusMetrics,
+  isMainCampusDoc,
+  sortCampuses,
+} from '../lib/multiCampus';
+import { DEFAULT_NCTB_GRADING, getTodayISO, sanitizeId } from '../lib/utils';
+import {
+  AcademicEvent,
   AcademicSubject,
   AdmissionApplication,
   AttendanceRecord,
   AuditLog,
   BookTransaction,
+  BrandThemePreset,
+  CampusMetricsSummary,
+  CampusStatus,
+  CampusType,
   Examination,
   ExpenseRecord,
   FeeInvoice,
@@ -77,6 +91,24 @@ import {
   VisitorLog,
 } from '../types';
 
+export interface CreateCampusInput {
+  nameBn: string;
+  nameEn: string;
+  campusCode: string;
+  campusType: CampusType;
+  campusCity: string;
+  campusHeadName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  eiin?: string;
+  academicYear?: string;
+  parentGroupName?: string;
+  themePreset?: BrandThemePreset;
+  seedStarterData?: boolean;
+  switchImmediately?: boolean;
+}
+
 export interface ToastItem {
   id: string;
   title: string;
@@ -104,6 +136,30 @@ interface SchoolContextValue {
   toggleDarkMode: () => void;
   data: SchoolDataState;
   schoolId: string;
+  campuses: School[];
+  campusesLoading: boolean;
+  canManageCampuses: boolean;
+  campusMetrics: Record<string, CampusMetricsSummary>;
+  metricsLoading: boolean;
+  switchCampus: (nextCampusId: string) => void;
+  createCampus: (payload: CreateCampusInput) => Promise<string>;
+  updateCampusDetails: (targetCampusId: string, updates: Partial<School>) => Promise<void>;
+  deleteCampus: (targetCampusId: string) => Promise<void>;
+  refreshAllCampusMetrics: () => Promise<Record<string, CampusMetricsSummary>>;
+  transferStudentToCampus: (params: {
+    student: Student;
+    targetCampusId: string;
+    targetClassName: string;
+    targetSection: string;
+    targetRoll: number;
+  }) => Promise<{ newStudentId: string; newStudentCode: string }>;
+  broadcastNoticeToCampuses: (params: {
+    targetCampusIds: string[];
+    title: string;
+    content: string;
+    category: Notice['category'];
+    audience: Notice['audience'];
+  }) => Promise<{ publishedCount: number }>;
   toasts: ToastItem[];
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
@@ -150,6 +206,7 @@ const initialData: SchoolDataState = {
   staff: [],
   academics: [],
   routines: [],
+  academicEvents: [],
   sectionTeachers: [],
   substitutions: [],
   studentDiary: [],
@@ -185,6 +242,7 @@ const ADMIN_ROLES: UserRole[] = ['super_admin', 'principal', 'vice_principal', '
 const SHARED_READ_COLLECTIONS = [
   'academics',
   'routines',
+  'academic_events',
   'section_teachers',
   'substitutions',
   'student_diary',
@@ -197,50 +255,51 @@ const SHARED_READ_COLLECTIONS = [
 
 const ROLE_COLLECTION_GRANTS: Record<UserRole, string[]> = {
   super_admin: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
     'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   principal: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
     'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   vice_principal: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
     'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   admin: [
-    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary',
+    'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
     'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   teacher: [
-    'students', 'staff', 'academics', 'routines', 'section_teachers', 'substitutions', 'student_diary', 'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions',
+    'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary', 'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions',
     'exams', 'marks', 'notices', 'messages', 'lms_resources', 'quiz_attempts', 'inventory', 'leaves',
   ],
-  accountant: ['students', 'staff', 'fees', 'expenses', 'notices', 'payroll', 'inventory'],
-  hr_manager: ['staff', 'attendance', 'visitors', 'payroll', 'leaves', 'notices'],
-  librarian: ['students', 'library_books', 'book_transactions', 'inventory', 'notices'],
-  transport_manager: ['students', 'transport', 'notices'],
+  accountant: ['students', 'staff', 'fees', 'expenses', 'notices', 'academic_events', 'payroll', 'inventory'],
+  hr_manager: ['staff', 'attendance', 'visitors', 'payroll', 'leaves', 'notices', 'academic_events'],
+  librarian: ['students', 'library_books', 'book_transactions', 'inventory', 'notices', 'academic_events'],
+  transport_manager: ['students', 'transport', 'notices', 'academic_events'],
   student: [...SHARED_READ_COLLECTIONS, 'certificates', 'admissions'],
   parent: [...SHARED_READ_COLLECTIONS, 'certificates', 'admissions'],
 };
 
 const MODULE_COLLECTION_MAP: Record<ModuleKey, string[]> = {
-  dashboard: ['students', 'staff', 'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices'],
+  dashboard: ['students', 'staff', 'attendance', 'exams', 'marks', 'fees', 'expenses', 'notices', 'academic_events'],
+  campuses: ['students', 'staff', 'attendance', 'fees', 'admissions', 'notices', 'academic_events'],
   students: ['students', 'section_teachers', 'student_diary'],
   staff: ['staff', 'payroll', 'leaves', 'substitutions'],
   attendance: ['students', 'staff', 'attendance', 'visitors', 'gate_passes'],
-  academics: ['academics', 'routines', 'section_teachers', 'substitutions', 'student_diary', 'staff', 'students'],
+  academics: ['academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary', 'staff', 'students'],
   exams: ['students', 'exams', 'marks', 'academics'],
   cards: ['students', 'staff', 'exams', 'academics'],
   certificates: ['students', 'staff', 'exams', 'marks', 'academics', 'certificates', 'admissions', 'visitors', 'gate_passes'],
-  admissions: ['students', 'staff', 'attendance', 'exams', 'marks', 'notices', 'visitors', 'admissions'],
+  admissions: ['students', 'staff', 'attendance', 'exams', 'marks', 'notices', 'academic_events', 'visitors', 'admissions'],
   finance: ['students', 'fees', 'expenses', 'payroll'],
   lms: ['lms_resources', 'quiz_attempts', 'student_diary', 'academics', 'students'],
-  notices: ['notices', 'messages'],
+  notices: ['notices', 'messages', 'academic_events'],
   reports: ['students', 'staff', 'attendance', 'exams', 'marks', 'fees', 'expenses', 'academics', 'student_diary', 'quiz_attempts'],
   operations: ['library_books', 'book_transactions', 'transport', 'inventory'],
   ai: ['students', 'academics', 'exams', 'marks'],
@@ -258,6 +317,25 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [seeding, setSeeding] = useState(false);
   const [data, setData] = useState<SchoolDataState>(initialData);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [campuses, setCampuses] = useState<School[]>([]);
+  const [campusesLoading, setCampusesLoading] = useState(true);
+  const [campusMetrics, setCampusMetrics] = useState<Record<string, CampusMetricsSummary>>({});
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [activeCampusId, setActiveCampusId] = useState<string>(() => {
+    try {
+      const urlCampus = new URLSearchParams(window.location.search).get('campus')?.trim() || '';
+      if (urlCampus && /^[a-zA-Z0-9_-]{2,128}$/.test(urlCampus)) {
+        return urlCampus;
+      }
+      const stored = localStorage.getItem(ACTIVE_CAMPUS_STORAGE_KEY) || '';
+      if (stored && /^[a-zA-Z0-9_-]{2,128}$/.test(stored)) {
+        return stored;
+      }
+    } catch {
+      // ignore storage/URL read issues
+    }
+    return '';
+  });
 
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem('ss360_lang');
@@ -321,7 +399,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [language, pushToast]);
 
-  const schoolId = profile?.schoolId || DEFAULT_SCHOOL_ID;
+  const schoolId = activeCampusId || profile?.schoolId || DEFAULT_SCHOOL_ID;
   const isBootstrap =
     !!firebaseUser?.emailVerified &&
     firebaseUser.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
@@ -329,6 +407,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ? 'super_admin'
     : currentMember?.role || profile?.role || 'parent';
   const canSwitchRole = actualRole === 'super_admin';
+  const canManageCampuses = isBootstrap;
   const effectiveRole: UserRole = canSwitchRole && previewRole ? previewRole : actualRole;
   const isSuperAdmin = effectiveRole === 'super_admin';
 
@@ -520,16 +599,60 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => unsubscribe();
   }, [language, pushToast]);
 
-  // 2. Real-time Firestore Subscriptions (ONLY when authenticated and authReady)
+  // 1b. Real-Time Multi-Campus Directory Subscription (all accessible campuses for this user)
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setCampuses([]);
+      setCampusesLoading(false);
+      return;
+    }
+
+    setCampusesLoading(true);
+    const schoolsCol = collection(db, 'schools');
+    const q = isBootstrap
+      ? query(schoolsCol)
+      : query(schoolsCol, where('linkedUserUids', 'array-contains', firebaseUser.uid));
+
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const list = sortCampuses(
+          snapshot.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<School, 'id'>) }))
+        );
+        setCampuses(list);
+        setCampusesLoading(false);
+
+        // Guard against stale cached campus ID that no longer exists or is inaccessible
+        if (list.length > 0 && activeCampusId && !list.some((c) => c.id === activeCampusId)) {
+          const fallback =
+            list.find((c) => c.id === (profile?.schoolId || DEFAULT_SCHOOL_ID)) || list[0];
+          setActiveCampusId(fallback.id);
+          try {
+            localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, fallback.id);
+          } catch {
+            // ignore
+          }
+        }
+      },
+      (err) => {
+        console.warn('Multi-campus directory listener skipped:', err);
+        setCampusesLoading(false);
+      }
+    );
+
+    return () => unsub();
+  }, [authReady, firebaseUser, isBootstrap, activeCampusId, profile?.schoolId]);
+
+  // 2. Real-time Firestore Subscriptions for the Active Campus (ONLY when authenticated and authReady)
   useEffect(() => {
     if (!authReady || !firebaseUser || !profile) return;
 
-    setData((prev) => ({ ...prev, loading: true }));
+    setData({ ...initialData, loading: true });
     noticesInitializedRef.current = false;
     knownNoticeIdsRef.current.clear();
 
     const unsubscribers: Array<() => void> = [];
-    const activeSchool = profile.schoolId || DEFAULT_SCHOOL_ID;
+    const activeSchool = schoolId;
 
     // School document listener
     const schoolDocRef = doc(db, 'schools', activeSchool);
@@ -621,6 +744,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     bindCollection<StaffMember>('staff', 'staff');
     bindCollection<AcademicSubject>('academics', 'academics');
     bindCollection<RoutineSlot>('routines', 'routines');
+    bindCollection<AcademicEvent>('academic_events', 'academicEvents');
     bindCollection<SectionTeacher>('section_teachers', 'sectionTeachers');
     bindCollection<SubstituteAssignment>('substitutions', 'substitutions');
     bindCollection<StudentDiaryEntry>('student_diary', 'studentDiary');
@@ -674,7 +798,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       unsubscribers.forEach((fn) => fn());
     };
-  }, [authReady, firebaseUser, profile, isBootstrap, pushToast]);
+  }, [authReady, firebaseUser, profile, schoolId, isBootstrap, pushToast]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -1220,19 +1344,20 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [firebaseUser, schoolId, data]);
 
   // Silent background migration (if legacy placeholder remains) & sync of Public School Portal snapshot for admins
-  const autoPublicSyncedRef = useRef(false);
+  const autoPublicSyncedRef = useRef<string>('');
   useEffect(() => {
     if (
-      autoPublicSyncedRef.current ||
+      autoPublicSyncedRef.current === schoolId ||
       !firebaseUser ||
       !authReady ||
       data.loading ||
       !data.school ||
+      data.school.id !== schoolId ||
       !ADMIN_ROLES.includes(actualRole)
     ) {
       return;
     }
-    autoPublicSyncedRef.current = true;
+    autoPublicSyncedRef.current = schoolId;
 
     const runSync = async () => {
       let effectiveSchool = data.school!;
@@ -1355,6 +1480,326 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [firebaseUser, authReady, data.loading, data.school?.academicYear, createRecord, pushToast, language]);
 
+  // Multi-Campus Operational Actions
+  const switchCampus = useCallback(
+    (nextCampusId: string) => {
+      const cleanId = nextCampusId.trim();
+      if (!cleanId || cleanId === schoolId) return;
+      setActiveCampusId(cleanId);
+      try {
+        localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, cleanId);
+      } catch {
+        // ignore storage errors
+      }
+      const target = campuses.find((c) => c.id === cleanId);
+      const targetName =
+        language === 'bn'
+          ? target?.nameBn || target?.nameEn || cleanId
+          : target?.nameEn || target?.nameBn || cleanId;
+      pushToast({
+        title: language === 'bn' ? 'সক্রিয় ক্যাম্পাস পরিবর্তিত হয়েছে' : 'Active Campus Switched',
+        message: targetName,
+        type: 'info',
+      });
+    },
+    [schoolId, campuses, language, pushToast]
+  );
+
+  const createCampus = useCallback(
+    async (payload: CreateCampusInput): Promise<string> => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      if (!isBootstrap) {
+        throw new Error(
+          language === 'bn'
+            ? 'শুধুমাত্র কেন্দ্রীয় সুপার অ্যাডমিন নতুন ক্যাম্পাস তৈরি করতে পারবেন।'
+            : 'Only the central Super Admin can provision new campuses.'
+        );
+      }
+
+      const nameBn = (payload.nameBn.trim() || payload.nameEn.trim()).slice(0, 200);
+      const nameEn = (payload.nameEn.trim() || payload.nameBn.trim()).slice(0, 200);
+      if (!nameBn) {
+        throw new Error(language === 'bn' ? 'ক্যাম্পাসের নাম আবশ্যক' : 'Campus name is required');
+      }
+
+      const newCampusId = buildCampusId(payload.campusCode, nameEn);
+      const code = (payload.campusCode.trim() || `BR-${campuses.length + 1}`).toUpperCase().slice(0, 24);
+      const academicYear = (payload.academicYear?.trim() || data.school?.academicYear || '2026').slice(0, 20);
+      const eiin = (payload.eiin?.trim() || data.school?.eiin || DEFAULT_SCHOOL_EIIN).slice(0, 40);
+      const parentGroupName = (
+        payload.parentGroupName?.trim() ||
+        data.school?.parentGroupName ||
+        DEFAULT_SCHOOL_NAME_EN
+      ).slice(0, 160);
+
+      const schoolDocPayload: Record<string, unknown> = {
+        schoolId: newCampusId,
+        nameBn,
+        nameEn,
+        eiin,
+        address: (payload.address || '').trim().slice(0, 300),
+        phone: (payload.phone || '').trim().slice(0, 40),
+        email: (payload.email || DEFAULT_SCHOOL_EMAIL).trim().slice(0, 150),
+        academicYear,
+        campusCode: code,
+        campusType: payload.campusType || 'Branch Campus',
+        campusCity: (payload.campusCity || '').trim().slice(0, 80),
+        campusHeadName: (payload.campusHeadName || '').trim().slice(0, 120),
+        campusStatus: 'Active' as CampusStatus,
+        parentGroupName,
+        isMainCampus: false,
+        ownerUid: firebaseUser.uid,
+        linkedUserUids: [firebaseUser.uid],
+        gradingScale: data.school?.gradingScale || DEFAULT_NCTB_GRADING,
+        branding: {
+          themePreset: payload.themePreset || data.school?.branding?.themePreset || 'sunset_orange',
+          principalNameBn: (payload.campusHeadName || '').trim().slice(0, 120),
+          principalNameEn: (payload.campusHeadName || '').trim().slice(0, 120),
+          onboardingCompleted: true,
+        },
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      // 1. Create campus root document
+      await setDoc(doc(db, 'schools', newCampusId), schoolDocPayload);
+
+      // 2. Register creator as Super Admin member on the new campus
+      await setDoc(doc(db, 'schools', newCampusId, 'members', firebaseUser.uid), {
+        uid: firebaseUser.uid,
+        schoolId: newCampusId,
+        ownerUid: firebaseUser.uid,
+        linkedUserUids: [firebaseUser.uid],
+        name: (firebaseUser.displayName || 'Central Administrator').slice(0, 120),
+        email: (firebaseUser.email || BOOTSTRAP_ADMIN_EMAIL).slice(0, 200),
+        role: 'super_admin',
+        status: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      // 3. Optionally seed realistic starter records for instant testing/onboarding
+      if (payload.seedStarterData) {
+        await seedInitialSchoolData(
+          firebaseUser.uid,
+          firebaseUser.email || BOOTSTRAP_ADMIN_EMAIL,
+          firebaseUser.displayName || 'Central Administrator',
+          newCampusId
+        );
+      }
+
+      // 4. Provision public_portal/{newCampusId} so this branch immediately has its own live website & TV URL
+      try {
+        await setDoc(doc(db, 'public_portal', newCampusId), {
+          schoolId: newCampusId,
+          ownerUid: firebaseUser.uid,
+          linkedUserUids: [firebaseUser.uid],
+          nameBn,
+          nameEn,
+          eiin,
+          address: (payload.address || '').trim().slice(0, 300),
+          phone: (payload.phone || '').trim().slice(0, 40),
+          email: (payload.email || DEFAULT_SCHOOL_EMAIL).trim().slice(0, 150),
+          academicYear,
+          principalNameBn: (payload.campusHeadName || '').trim().slice(0, 120),
+          principalNameEn: (payload.campusHeadName || '').trim().slice(0, 120),
+          admissionOpen: true,
+          admissionFeeDefault: 500,
+          admissionClasses: ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'],
+          stats: {
+            totalStudents: payload.seedStarterData ? 6 : 0,
+            totalTeachers: payload.seedStarterData ? 6 : 0,
+            passRatePercent: 98,
+            activeClasses: 6,
+          },
+          publicNotices: [],
+          publicEvents: [],
+          sampleVerificationCodes: [],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (portalErr) {
+        console.warn('Public portal creation for new campus skipped:', portalErr);
+      }
+
+      await logAudit('CREATE_CAMPUS', 'Multi-Campus', `Provisioned new campus ${nameEn} (${code}) [${newCampusId}]`);
+
+      if (payload.switchImmediately) {
+        setActiveCampusId(newCampusId);
+        try {
+          localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, newCampusId);
+        } catch {
+          // ignore
+        }
+      }
+
+      pushToast({
+        title: language === 'bn' ? 'নতুন ক্যাম্পাস সফলভাবে চালু হয়েছে' : 'New Campus Provisioned',
+        message: `${nameBn} (${code})`,
+        type: 'success',
+      });
+
+      return newCampusId;
+    },
+    [firebaseUser, isBootstrap, language, campuses.length, data.school, logAudit, pushToast]
+  );
+
+  const updateCampusDetails = useCallback(
+    async (targetCampusId: string, updates: Partial<School>) => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      const allowedKeys: Array<keyof School> = [
+        'nameBn',
+        'nameEn',
+        'eiin',
+        'address',
+        'phone',
+        'email',
+        'academicYear',
+        'campusCode',
+        'campusType',
+        'campusCity',
+        'campusHeadName',
+        'campusStatus',
+        'parentGroupName',
+        'isMainCampus',
+      ];
+      const safePatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      for (const k of allowedKeys) {
+        if (k in updates && updates[k] !== undefined) {
+          safePatch[k] = updates[k];
+        }
+      }
+      await updateDoc(doc(db, 'schools', targetCampusId), safePatch);
+      await logAudit('UPDATE_CAMPUS', 'Multi-Campus', `Updated campus profile for ${targetCampusId}`);
+      pushToast({
+        title: language === 'bn' ? 'ক্যাম্পাসের তথ্য হালনাগাদ হয়েছে' : 'Campus profile updated',
+        type: 'success',
+      });
+    },
+    [firebaseUser, logAudit, pushToast, language]
+  );
+
+  const deleteCampus = useCallback(
+    async (targetCampusId: string) => {
+      if (!firebaseUser || !isBootstrap) {
+        throw new Error(language === 'bn' ? 'অনুমতি নেই' : 'Permission denied');
+      }
+      const target = campuses.find((c) => c.id === targetCampusId);
+      if (!target || isMainCampusDoc(target)) {
+        throw new Error(
+          language === 'bn'
+            ? 'প্রধান ক্যাম্পাস মুছে ফেলা যাবে না।'
+            : 'The Main Campus cannot be deleted.'
+        );
+      }
+      await deleteDoc(doc(db, 'schools', targetCampusId));
+      if (schoolId === targetCampusId) {
+        setActiveCampusId(DEFAULT_SCHOOL_ID);
+        try {
+          localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, DEFAULT_SCHOOL_ID);
+        } catch {
+          // ignore
+        }
+      }
+      await logAudit('DELETE_CAMPUS', 'Multi-Campus', `Deleted branch campus ${target.nameEn} (${targetCampusId})`);
+      pushToast({
+        title: language === 'bn' ? 'শাখা ক্যাম্পাস মুছে ফেলা হয়েছে' : 'Branch campus deleted',
+        message: language === 'bn' ? target.nameBn : target.nameEn,
+        type: 'info',
+      });
+    },
+    [firebaseUser, isBootstrap, campuses, schoolId, logAudit, pushToast, language]
+  );
+
+  const refreshAllCampusMetrics = useCallback(async (): Promise<Record<string, CampusMetricsSummary>> => {
+    if (!firebaseUser || campuses.length === 0) return {};
+    setMetricsLoading(true);
+    try {
+      const results = await Promise.all(
+        campuses.map((c) => fetchCampusMetrics(c.id, firebaseUser.uid, isBootstrap))
+      );
+      const map: Record<string, CampusMetricsSummary> = {};
+      for (const item of results) {
+        map[item.schoolId] = item;
+      }
+      setCampusMetrics(map);
+      return map;
+    } finally {
+      setMetricsLoading(false);
+    }
+  }, [firebaseUser, campuses, isBootstrap]);
+
+  const transferStudentToCampus = useCallback(
+    async (params: {
+      student: Student;
+      targetCampusId: string;
+      targetClassName: string;
+      targetSection: string;
+      targetRoll: number;
+    }) => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      const targetCampus = campuses.find((c) => c.id === params.targetCampusId);
+      if (!targetCampus) throw new Error('Destination campus not found');
+      const sourceName = data.school?.nameEn || data.school?.nameBn || schoolId;
+      const targetName = targetCampus.nameEn || targetCampus.nameBn;
+
+      const res = await executeInterCampusStudentTransfer({
+        student: params.student,
+        sourceCampusId: schoolId,
+        sourceCampusName: sourceName,
+        targetCampusId: params.targetCampusId,
+        targetCampusName: targetName,
+        targetClassName: params.targetClassName,
+        targetSection: params.targetSection,
+        targetRoll: params.targetRoll,
+        actorUid: firebaseUser.uid,
+        actorName: firebaseUser.displayName || firebaseUser.email || 'Admin',
+        actorRole: effectiveRole,
+      });
+
+      pushToast({
+        title:
+          language === 'bn'
+            ? 'শিক্ষার্থী সফলভাবে অন্য ক্যাম্পাসে স্থানান্তরিত হয়েছে'
+            : 'Student Transferred Across Campus',
+        message: `${language === 'bn' ? params.student.nameBn : params.student.nameEn} → ${
+          language === 'bn' ? targetCampus.nameBn : targetCampus.nameEn
+        } (${res.newStudentCode})`,
+        type: 'success',
+      });
+      return res;
+    },
+    [firebaseUser, campuses, data.school, schoolId, effectiveRole, pushToast, language]
+  );
+
+  const broadcastNoticeToCampuses = useCallback(
+    async (params: {
+      targetCampusIds: string[];
+      title: string;
+      content: string;
+      category: Notice['category'];
+      audience: Notice['audience'];
+    }) => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      const res = await executeGroupNoticeBroadcast({
+        ...params,
+        authorName: firebaseUser.displayName || firebaseUser.email || 'Central Administration',
+        actorUid: firebaseUser.uid,
+        actorRole: effectiveRole,
+      });
+      pushToast({
+        title:
+          language === 'bn'
+            ? `${res.publishedCount}টি ক্যাম্পাসে কেন্দ্রীয় নোটিশ প্রকাশিত হয়েছে`
+            : `Group Notice Broadcast to ${res.publishedCount} Campuses`,
+        message: params.title,
+        type: 'success',
+      });
+      return res;
+    },
+    [firebaseUser, effectiveRole, pushToast, language]
+  );
+
   return (
     <SchoolContext.Provider
       value={{
@@ -1377,6 +1822,18 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         toggleDarkMode,
         data,
         schoolId,
+        campuses,
+        campusesLoading,
+        canManageCampuses,
+        campusMetrics,
+        metricsLoading,
+        switchCampus,
+        createCampus,
+        updateCampusDetails,
+        deleteCampus,
+        refreshAllCampusMetrics,
+        transferStudentToCampus,
+        broadcastNoticeToCampuses,
         toasts,
         pushToast,
         dismissToast,

@@ -15,6 +15,7 @@ export type Language = 'bn' | 'en';
 
 export type ModuleKey =
   | 'dashboard'
+  | 'campuses'
   | 'students'
   | 'staff'
   | 'attendance'
@@ -104,6 +105,33 @@ export interface SchoolBranding {
   onboardingCompleted?: boolean;
 }
 
+export type CampusType =
+  | 'Main Campus'
+  | 'Branch Campus'
+  | 'Boys Campus'
+  | 'Girls Campus'
+  | 'English Version'
+  | 'College Wing'
+  | 'Pre-Primary Wing';
+
+export type CampusStatus = 'Active' | 'Launching' | 'Archived';
+
+export interface CampusMetricsSummary {
+  schoolId: string;
+  activeStudents: number;
+  totalStudents: number;
+  activeStaff: number;
+  todayPresentCount: number;
+  todayAttendanceMarked: number;
+  todayAttendanceRate: number;
+  feeCollected: number;
+  feeOutstanding: number;
+  pendingAdmissions: number;
+  upcomingEvents: number;
+  noticeCount: number;
+  loadedAt: number;
+}
+
 export interface School {
   id: string;
   schoolId: string;
@@ -114,6 +142,13 @@ export interface School {
   phone?: string;
   email?: string;
   academicYear: string;
+  campusCode?: string;
+  campusType?: CampusType;
+  campusCity?: string;
+  campusHeadName?: string;
+  campusStatus?: CampusStatus;
+  parentGroupName?: string;
+  isMainCampus?: boolean;
   ownerUid: string;
   linkedUserUids: string[];
   gradingScale?: GradeRule[];
@@ -219,6 +254,7 @@ export interface StaffMember {
   phone?: string;
   email?: string;
   baseSalary: number;
+  dob?: string;
   joiningDate?: string;
   assignedClasses?: string[];
   performanceScore?: number;
@@ -774,6 +810,83 @@ export interface QuizAttempt {
   updatedAt?: unknown;
 }
 
+export type AcademicEventCategory =
+  | 'Holiday'
+  | 'Exam'
+  | 'Academic'
+  | 'Cultural'
+  | 'Sports'
+  | 'Meeting'
+  | 'National'
+  | 'Custom';
+
+export type AcademicEventColor =
+  | 'orange'
+  | 'emerald'
+  | 'blue'
+  | 'rose'
+  | 'amber'
+  | 'violet'
+  | 'teal'
+  | 'slate';
+
+export type AcademicEventVisualPreset =
+  | 'auto'
+  | 'sports'
+  | 'cultural'
+  | 'science'
+  | 'academic'
+  | 'campus'
+  | 'none';
+
+export interface AcademicEvent {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  titleBn: string;
+  titleEn: string;
+  description?: string;
+  startDate: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  allDay: boolean;
+  category: AcademicEventCategory;
+  customCategoryLabel?: string;
+  colorTheme: AcademicEventColor;
+  visualPreset?: AcademicEventVisualPreset;
+  bannerImageUrl?: string;
+  location?: string;
+  audience: string;
+  isHoliday: boolean;
+  showOnTv: boolean;
+  tvSpotlight?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicPortalEvent {
+  id: string;
+  titleBn: string;
+  titleEn: string;
+  description?: string;
+  startDate: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  allDay: boolean;
+  category: AcademicEventCategory;
+  customCategoryLabel?: string;
+  colorTheme: AcademicEventColor;
+  visualPreset?: AcademicEventVisualPreset;
+  bannerImageUrl?: string;
+  location?: string;
+  audience: string;
+  isHoliday: boolean;
+  tvSpotlight?: boolean;
+}
+
 export interface PublicPortalNotice {
   id: string;
   title: string;
@@ -813,6 +926,7 @@ export interface PublicPortalSnapshot {
   admissionClasses?: string[];
   stats?: PublicPortalStats;
   publicNotices?: PublicPortalNotice[];
+  publicEvents?: PublicPortalEvent[];
   sampleVerificationCodes?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -847,6 +961,7 @@ export interface SchoolDataState {
   staff: StaffMember[];
   academics: AcademicSubject[];
   routines: RoutineSlot[];
+  academicEvents: AcademicEvent[];
   sectionTeachers: SectionTeacher[];
   substitutions: SubstituteAssignment[];
   studentDiary: StudentDiaryEntry[];

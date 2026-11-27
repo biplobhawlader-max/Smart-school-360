@@ -35,6 +35,7 @@ export const StaffHrModule: React.FC = () => {
     experienceYears: 4,
     phone: '',
     email: '',
+    dob: '',
     baseSalary: 32000,
     photoUrl: '',
     status: 'Active' as StaffMember['status'],
@@ -63,6 +64,7 @@ export const StaffHrModule: React.FC = () => {
       experienceYears: 4,
       phone: '',
       email: '',
+      dob: '',
       baseSalary: 32000,
       photoUrl: '',
       status: 'Active',
@@ -83,6 +85,7 @@ export const StaffHrModule: React.FC = () => {
       experienceYears: emp.experienceYears ?? 0,
       phone: emp.phone || '',
       email: emp.email || '',
+      dob: emp.dob || '',
       baseSalary: emp.baseSalary,
       photoUrl: emp.photoUrl || '',
       status: emp.status,
@@ -104,6 +107,7 @@ export const StaffHrModule: React.FC = () => {
         experienceYears: Math.max(0, Math.round(Number(staffForm.experienceYears) || 0)),
         phone: staffForm.phone.trim().slice(0, 30),
         email: staffForm.email.trim().slice(0, 150),
+        dob: staffForm.dob.trim().slice(0, 30),
         baseSalary: Math.max(0, Number(staffForm.baseSalary) || 0),
         photoUrl: staffForm.photoUrl.trim().slice(0, 65000),
         status: staffForm.status,
@@ -534,7 +538,23 @@ export const StaffHrModule: React.FC = () => {
               <input required placeholder={language === 'bn' ? 'পদবি' : 'Designation'} value={staffForm.designation} onChange={(e) => setStaffForm({ ...staffForm, designation: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
               <input placeholder={language === 'bn' ? 'শিক্ষাগত যোগ্যতা' : 'Qualification'} value={staffForm.qualification} onChange={(e) => setStaffForm({ ...staffForm, qualification: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2" />
               <input placeholder={language === 'bn' ? 'ফোন নম্বর' : 'Phone'} value={staffForm.phone} onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
-              <input required type="number" min={0} placeholder="Base Salary (BDT)" value={staffForm.baseSalary} onChange={(e) => setStaffForm({ ...staffForm, baseSalary: Number(e.target.value) })} className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {language === 'bn' ? 'জন্মতারিখ (টিভি বার্থডে উইশ)' : 'Date of Birth (TV Birthday Wish)'}
+                </label>
+                <input
+                  type="date"
+                  value={staffForm.dob}
+                  onChange={(e) => setStaffForm({ ...staffForm, dob: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {language === 'bn' ? 'মূল বেতন (টাকা)' : 'Base Salary (BDT)'}
+                </label>
+                <input required type="number" min={0} placeholder="Base Salary (BDT)" value={staffForm.baseSalary} onChange={(e) => setStaffForm({ ...staffForm, baseSalary: Number(e.target.value) })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+              </div>
               <div className="sm:col-span-2 flex justify-end gap-2 pt-3">
                 <button type="button" onClick={() => setStaffModal(false)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer">
                   {language === 'bn' ? 'বাতিল' : 'Cancel'}

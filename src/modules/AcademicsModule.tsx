@@ -14,19 +14,12 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { AcademicCalendarStudio } from '../components/AcademicCalendarStudio';
 import { StudentDiaryBehaviorPanel } from '../components/StudentDiaryBehaviorPanel';
 import { SubstituteTeacherPanel } from '../components/SubstituteTeacherPanel';
 import { useSchool } from '../context/SchoolContext';
 import { CLASS_BN, CLASSES_LIST, DAYS_BN, DAYS_OF_WEEK, formatNumber, SECTIONS_LIST } from '../lib/utils';
 import { SectionTeacher, StaffMember } from '../types';
-
-const BD_HOLIDAYS_2026 = [
-  { date: '21 Feb 2026', nameBn: 'শহীদ দিবস ও আন্তর্জাতিক মাতৃভাষা দিবস', nameEn: 'International Mother Language Day' },
-  { date: '26 Mar 2026', nameBn: 'স্বাধীনতা ও জাতীয় দিবস', nameEn: 'Independence & National Day' },
-  { date: '14 Apr 2026', nameBn: 'পহেলা বৈশাখ (বাংলা নববর্ষ ১৪৩৩)', nameEn: 'Pohela Boishakh (Bengali New Year)' },
-  { date: '01 May 2026', nameBn: 'মে দিবস', nameEn: 'May Day' },
-  { date: '16 Dec 2026', nameBn: 'মহান বিজয় দিবস', nameEn: 'Victory Day' },
-];
 
 function makeSectionDocId(className: string, section: string): string {
   return `sec_${className}_${section}`.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -421,7 +414,7 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
               { id: 'diary', label: language === 'bn' ? 'ডায়েরি ও আচরণ' : 'Diary & Conduct', icon: BookMarked },
               { id: 'subjects', label: language === 'bn' ? 'বিষয় ও সিলেবাস' : 'Subjects', icon: BookOpen },
               { id: 'routine', label: language === 'bn' ? 'ক্লাস রুটিন' : 'Routine', icon: Clock },
-              { id: 'calendar', label: language === 'bn' ? 'ক্যালেন্ডার' : 'Calendar', icon: CalendarDays },
+              { id: 'calendar', label: language === 'bn' ? 'একাডেমিক ক্যালেন্ডার' : 'Academic Calendar', icon: CalendarDays },
             ].map((item) => (
               <button
                 key={item.id}
@@ -820,24 +813,7 @@ export const AcademicsModule: React.FC<{ onOpenAi?: () => void }> = ({ onOpenAi 
         </div>
       )}
 
-      {tab === 'calendar' && (
-        <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-            {language === 'bn' ? 'বাংলাদেশ সরকারি ও একাডেমিক ছুটির তালিকা ২০২৬' : 'Bangladesh Academic Holidays 2026'}
-          </h3>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {BD_HOLIDAYS_2026.map((h) => (
-              <div key={h.date} className="py-3.5 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white">{language === 'bn' ? h.nameBn : h.nameEn}</p>
-                  <p className="text-xs text-slate-500">{language === 'bn' ? h.nameEn : h.nameBn}</p>
-                </div>
-                <span className="font-mono text-xs tabular-nums text-blue-700 dark:text-blue-400 font-semibold">{h.date}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {tab === 'calendar' && <AcademicCalendarStudio canEdit={canEdit} />}
 
       {/* Assign Section Teacher Modal */}
       {assignModal && (

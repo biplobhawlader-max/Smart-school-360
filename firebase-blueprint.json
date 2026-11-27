@@ -34,6 +34,13 @@
         "phone": { "type": "string", "maxLength": 40 },
         "email": { "type": "string", "maxLength": 150 },
         "academicYear": { "type": "string", "maxLength": 20 },
+        "campusCode": { "type": "string", "maxLength": 24 },
+        "campusType": { "type": "string", "enum": ["Main Campus", "Branch Campus", "Boys Campus", "Girls Campus", "English Version", "College Wing", "Pre-Primary Wing"] },
+        "campusCity": { "type": "string", "maxLength": 80 },
+        "campusHeadName": { "type": "string", "maxLength": 120 },
+        "campusStatus": { "type": "string", "enum": ["Active", "Launching", "Archived"] },
+        "parentGroupName": { "type": "string", "maxLength": 160 },
+        "isMainCampus": { "type": "boolean" },
         "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "linkedUserUids": { "type": "array" },
         "gradingScale": { "type": "array" },
@@ -122,6 +129,7 @@
         "phone": { "type": "string", "maxLength": 30 },
         "email": { "type": "string", "maxLength": 150 },
         "baseSalary": { "type": "number" },
+        "dob": { "type": "string", "maxLength": 30 },
         "joiningDate": { "type": "string", "maxLength": 30 },
         "assignedClasses": { "type": "array" },
         "performanceScore": { "type": "number" },
@@ -808,6 +816,7 @@
         "admissionClasses": { "type": "array" },
         "stats": { "type": "object" },
         "publicNotices": { "type": "array" },
+        "publicEvents": { "type": "array", "description": "Curated non-PII upcoming academic calendar events with visual presets/banners for public portal and lobby TV mode." },
         "sampleVerificationCodes": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -839,6 +848,37 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["schoolId", "ownerUid", "linkedUserUids", "code", "docType", "title", "holderNameBn", "holderNameEn", "className", "issueDate", "status", "schoolNameBn", "schoolNameEn", "eiin", "createdAt", "updatedAt"]
+    },
+    "AcademicEvent": {
+      "title": "AcademicEvent",
+      "description": "Customizable academic calendar event, holiday, milestone, or campus celebration with TV Mode visual showcase metadata.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedUserUids": { "type": "array" },
+        "titleBn": { "type": "string", "maxLength": 160 },
+        "titleEn": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "allDay": { "type": "boolean" },
+        "category": { "type": "string", "enum": ["Holiday", "Exam", "Academic", "Cultural", "Sports", "Meeting", "National", "Custom"] },
+        "customCategoryLabel": { "type": "string", "maxLength": 60 },
+        "colorTheme": { "type": "string", "enum": ["orange", "emerald", "blue", "rose", "amber", "violet", "teal", "slate"] },
+        "visualPreset": { "type": "string", "enum": ["auto", "sports", "cultural", "science", "academic", "campus", "none"] },
+        "bannerImageUrl": { "type": "string", "maxLength": 65000 },
+        "location": { "type": "string", "maxLength": 120 },
+        "audience": { "type": "string", "maxLength": 80 },
+        "isHoliday": { "type": "boolean" },
+        "showOnTv": { "type": "boolean" },
+        "tvSpotlight": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "ownerUid", "linkedUserUids", "titleBn", "titleEn", "startDate", "allDay", "category", "colorTheme", "audience", "isHoliday", "showOnTv", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -874,6 +914,7 @@
     "/schools/{schoolId}/admissions/{applicationId}": { "schema": { "$ref": "#/entities/AdmissionApplication" }, "description": "Online student admission applications, merit lists, and enrollment records." },
     "/schools/{schoolId}/substitutions/{subId}": { "schema": { "$ref": "#/entities/SubstituteAssignment" }, "description": "Daily substitute/proxy teacher assignments for absent teachers." },
     "/schools/{schoolId}/student_diary/{entryId}": { "schema": { "$ref": "#/entities/StudentDiaryEntry" }, "description": "Daily class homework diary and student behavior/merit records." },
-    "/schools/{schoolId}/quiz_attempts/{attemptId}": { "schema": { "$ref": "#/entities/QuizAttempt" }, "description": "Immutable online MCQ quiz attempts and auto-graded scores." }
+    "/schools/{schoolId}/quiz_attempts/{attemptId}": { "schema": { "$ref": "#/entities/QuizAttempt" }, "description": "Immutable online MCQ quiz attempts and auto-graded scores." },
+    "/schools/{schoolId}/academic_events/{eventId}": { "schema": { "$ref": "#/entities/AcademicEvent" }, "description": "Dynamic customizable academic calendar events and TV Mode visual broadcasts." }
   }
 }

@@ -161,10 +161,10 @@ export function exportToExcel(filename: string, title: string, headers: string[]
 }
 
 export const ROLE_PERMISSIONS: Record<UserRole, ModuleKey[]> = {
-  super_admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  vice_principal: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
-  admin: ['dashboard', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  super_admin: ['dashboard', 'campuses', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  principal: ['dashboard', 'campuses', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  vice_principal: ['dashboard', 'campuses', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
+  admin: ['dashboard', 'campuses', 'students', 'staff', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'finance', 'lms', 'notices', 'reports', 'operations', 'ai', 'settings'],
   teacher: ['dashboard', 'students', 'attendance', 'academics', 'exams', 'cards', 'certificates', 'admissions', 'lms', 'notices', 'reports', 'ai'],
   accountant: ['dashboard', 'students', 'finance', 'reports', 'notices', 'ai'],
   librarian: ['dashboard', 'students', 'operations', 'reports', 'notices'],

@@ -3,6 +3,7 @@ import {
   Award,
   Bell,
   BookOpen,
+  Building2,
   CalendarDays,
   ClipboardCheck,
   FileBarChart2,
@@ -42,6 +43,7 @@ interface MobileBottomNavProps {
 
 const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
   dashboard: LayoutDashboard,
+  campuses: Building2,
   students: Users,
   staff: UserCheck,
   attendance: ClipboardCheck,
@@ -61,6 +63,7 @@ const MODULE_ICONS: Record<ModuleKey, React.FC<{ className?: string }>> = {
 
 const COMPACT_LABELS: Record<ModuleKey, { bn: string; en: string }> = {
   dashboard: { bn: 'হোম', en: 'Home' },
+  campuses: { bn: 'ক্যাম্পাস হাব', en: 'Campuses' },
   students: { bn: 'শিক্ষার্থী', en: 'Students' },
   staff: { bn: 'স্টাফ', en: 'Staff' },
   attendance: { bn: 'হাজিরা', en: 'Attend' },

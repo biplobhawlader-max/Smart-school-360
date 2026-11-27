@@ -46,11 +46,18 @@ import {
   PendingPublicAdmissionDraft,
   subscribePublicPortalSnapshot,
 } from '../lib/publicPortalSync';
+import { sortEventsForTv } from '../lib/academicCalendar';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
-import { PublicPortalNotice, PublicPortalSnapshot, PublicVerificationDoc } from '../types';
+import {
+  PublicPortalEvent,
+  PublicPortalNotice,
+  PublicPortalSnapshot,
+  PublicVerificationDoc,
+} from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
 import { TvBroadcastClock } from './TvBroadcastClock';
+import { TvEventShowcaseSlide, TvNextEventMiniCard } from './TvEventShowcaseSlide';
 
 export type PublicPortalSection = 'home' | 'notices' | 'admissions' | 'verify';
 
@@ -90,6 +97,7 @@ const DEFAULT_PUBLIC_SNAPSHOT: Omit<PublicPortalSnapshot, 'ownerUid' | 'linkedUs
     activeClasses: 10,
   },
   publicNotices: [],
+  publicEvents: [],
   sampleVerificationCodes: [],
 };
 
@@ -171,19 +179,34 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
 
   // TV Mode clock & carousel
   const [tvClock, setTvClock] = useState<Date>(() => new Date());
+  const [tvChannel, setTvChannel] = useState<'events' | 'notices'>('events');
   const [tvSlideIdx, setTvSlideIdx] = useState(0);
   const [tvPaused, setTvPaused] = useState(false);
 
-  // Subscribe to live non-PII public_portal/{schoolId} so every device gets instant global updates
+  // Honor ?campus=<id> query parameter so every branch campus has its own live public portal & TV kiosk link
+  const requestedCampusId = useMemo(() => {
+    try {
+      const raw = new URLSearchParams(window.location.search).get('campus')?.trim();
+      return raw && /^[a-zA-Z0-9_-]{3,80}$/.test(raw) ? raw : '';
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const activePortalSchoolId = isPreviewMode
+    ? schoolId || DEFAULT_SCHOOL_ID
+    : requestedCampusId || schoolId || DEFAULT_SCHOOL_ID;
+
+  // Subscribe to live non-PII public_portal/{activePortalSchoolId} so every device gets instant global updates
   useEffect(() => {
     setLoadingSnapshot(true);
     const unsub = subscribePublicPortalSnapshot(
-      schoolId || DEFAULT_SCHOOL_ID,
+      activePortalSchoolId,
       (snap) => setPublicSnapshot(snap),
       () => setLoadingSnapshot(false)
     );
     return () => unsub();
-  }, [schoolId]);
+  }, [activePortalSchoolId]);
 
   // Auto-run verification if ?verify=CODE was present in URL
   useEffect(() => {
@@ -226,6 +249,31 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
         ...data.admissions.slice(0, 2).map((a) => a.applicationNo),
       ].slice(0, 6);
 
+      const liveEvents: PublicPortalEvent[] = sortEventsForTv(
+        (data.academicEvents || []).filter((ev) => ev.showOnTv !== false)
+      )
+        .slice(0, 15)
+        .map((ev) => ({
+          id: ev.id,
+          titleBn: ev.titleBn,
+          titleEn: ev.titleEn,
+          description: ev.description,
+          startDate: ev.startDate,
+          endDate: ev.endDate,
+          startTime: ev.startTime,
+          endTime: ev.endTime,
+          allDay: ev.allDay,
+          category: ev.category,
+          customCategoryLabel: ev.customCategoryLabel,
+          colorTheme: ev.colorTheme,
+          visualPreset: ev.visualPreset,
+          bannerImageUrl: ev.bannerImageUrl,
+          location: ev.location,
+          audience: ev.audience,
+          isHoliday: ev.isHoliday,
+          tvSpotlight: ev.tvSpotlight,
+        }));
+
       return {
         ...DEFAULT_PUBLIC_SNAPSHOT,
         ...publicSnapshot,
@@ -246,6 +294,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
           ),
         },
         publicNotices: liveNotices.length > 0 ? liveNotices : publicSnapshot?.publicNotices || [],
+        publicEvents: liveEvents.length > 0 ? liveEvents : publicSnapshot?.publicEvents || [],
         sampleVerificationCodes:
           liveSampleCodes.length > 0
             ? liveSampleCodes
@@ -261,6 +310,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
         nameEn: resolveGlobalSchoolName(publicSnapshot.nameEn, DEFAULT_SCHOOL_NAME_EN),
         stats: publicSnapshot.stats || DEFAULT_PUBLIC_SNAPSHOT.stats,
         publicNotices: publicSnapshot.publicNotices || [],
+        publicEvents: publicSnapshot.publicEvents || [],
         sampleVerificationCodes: publicSnapshot.sampleVerificationCodes || [],
       };
     }
@@ -269,14 +319,35 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   }, [firebaseUser, data, publicSnapshot]);
 
   const publicNotices = effectivePortal.publicNotices || [];
+  const publicEvents = useMemo(
+    () => sortEventsForTv(effectivePortal.publicEvents || []),
+    [effectivePortal.publicEvents]
+  );
 
+  // Auto-switch between visual Calendar Events and Notices in Public TV Mode
   useEffect(() => {
-    if (!tvMode || tvPaused || publicNotices.length <= 1) return;
+    if (!tvMode || tvPaused) return;
+    if (publicEvents.length === 0) {
+      setTvChannel('notices');
+      if (publicNotices.length <= 1) return;
+      const id = window.setInterval(() => {
+        setTvSlideIdx((prev) => (prev + 1) % publicNotices.length);
+      }, 6500);
+      return () => window.clearInterval(id);
+    }
     const id = window.setInterval(() => {
-      setTvSlideIdx((prev) => (prev + 1) % publicNotices.length);
-    }, 6500);
+      if (publicNotices.length > 0) {
+        setTvChannel((prev) => {
+          if (prev === 'notices') {
+            setTvSlideIdx((s) => (s + 1) % publicNotices.length);
+            return 'events';
+          }
+          return 'notices';
+        });
+      }
+    }, 12000);
     return () => window.clearInterval(id);
-  }, [tvMode, tvPaused, publicNotices.length]);
+  }, [tvMode, tvPaused, publicNotices.length, publicEvents.length]);
 
   const filteredNotices = useMemo(() => {
     const q = noticeSearch.trim().toLowerCase();
@@ -302,11 +373,14 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
 
   const publicPortalUrl = useMemo(() => {
     try {
-      return `${window.location.origin}${window.location.pathname}`;
+      const base = `${window.location.origin}${window.location.pathname}`;
+      return activePortalSchoolId && activePortalSchoolId !== DEFAULT_SCHOOL_ID
+        ? `${base}?campus=${encodeURIComponent(activePortalSchoolId)}`
+        : base;
     } catch {
       return 'https://smartschool360.edu.bd';
     }
-  }, []);
+  }, [activePortalSchoolId]);
 
   const canSyncPortal =
     Boolean(firebaseUser) &&
@@ -317,7 +391,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     setSyncingPortal(true);
     try {
       const res = await syncPublicPortal();
-      const fresh = await fetchPublicPortalSnapshot(schoolId || DEFAULT_SCHOOL_ID);
+      const fresh = await fetchPublicPortalSnapshot(activePortalSchoolId);
       if (fresh) setPublicSnapshot(fresh);
       pushToast({
         title:
@@ -602,62 +676,91 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
 
         {/* Main Broadcast Grid */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 py-8 items-stretch">
-          {/* Featured Live Notice Carousel */}
-          <div className="lg:col-span-8 rounded-3xl border border-white/10 bg-slate-900/70 p-8 lg:p-10 flex flex-col justify-between">
+          {/* Featured Live Calendar Visuals & Notice Carousel */}
+          <div className="lg:col-span-8 rounded-3xl border border-white/10 bg-slate-900/70 p-6 lg:p-8 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between gap-4">
-                <div className="text-xs font-semibold text-orange-400 flex items-center gap-2">
-                  <Bell className="w-4 h-4" />
-                  <span>
-                    {language === 'bn' ? 'অফিসিয়াল ডিজিটাল নোটিশ বোর্ড' : 'Official Digital Notice Board'}
-                  </span>
-                  {publicNotices.length > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums text-slate-400">
-                        {tvSlideIdx + 1} / {publicNotices.length}
+              <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+                <div className="inline-flex items-center p-1 rounded-xl bg-slate-950/70 border border-white/10">
+                  {publicEvents.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTvChannel('events')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        tvChannel === 'events'
+                          ? 'bg-orange-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <CalendarDays className="w-3.5 h-3.5" />
+                      <span>
+                        {language === 'bn' ? 'একাডেমিক ক্যালেন্ডার ইভেন্ট' : 'Calendar Events'}
                       </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTvChannel('notices')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      tvChannel === 'notices' || publicEvents.length === 0
+                        ? 'bg-orange-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>
+                      {language === 'bn' ? 'অফিসিয়াল নোটিশ বোর্ড' : 'Official Notices'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTvPaused((p) => !p)}
+                    aria-label={tvPaused ? 'Resume slideshow' : 'Pause slideshow'}
+                    className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
+                  >
+                    {tvPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                  </button>
+                  {tvChannel === 'notices' && publicNotices.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTvSlideIdx(
+                            (prev) => (prev - 1 + publicNotices.length) % publicNotices.length
+                          )
+                        }
+                        aria-label="Previous notice"
+                        className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTvSlideIdx((prev) => (prev + 1) % publicNotices.length)
+                        }
+                        aria-label="Next notice"
+                        className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
                     </>
                   )}
                 </div>
-                {publicNotices.length > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTvSlideIdx(
-                          (prev) => (prev - 1 + publicNotices.length) % publicNotices.length
-                        )
-                      }
-                      aria-label="Previous notice"
-                      className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTvPaused((p) => !p)}
-                      aria-label={tvPaused ? 'Resume slideshow' : 'Pause slideshow'}
-                      className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
-                    >
-                      {tvPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTvSlideIdx((prev) => (prev + 1) % publicNotices.length)
-                      }
-                      aria-label="Next notice"
-                      className="p-2 rounded-lg border border-white/10 hover:bg-white/10 text-slate-300 cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
               </div>
 
-              {activeNotice ? (
-                <div className="mt-8">
+              {tvChannel === 'events' && publicEvents.length > 0 ? (
+                <TvEventShowcaseSlide
+                  events={publicEvents}
+                  language={language}
+                  variant="dark"
+                  paused={tvPaused}
+                  rotateSeconds={6}
+                />
+              ) : activeNotice ? (
+                <div className="mt-4">
                   <div className="text-sm text-slate-400 flex items-center gap-2">
                     <span className="text-orange-300 font-medium">{activeNotice.category}</span>
                     <span aria-hidden="true">·</span>
@@ -675,7 +778,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="mt-10">
+                <div className="mt-8">
                   <h2 className="font-display text-3xl lg:text-4xl font-bold text-white">
                     {language === 'bn'
                       ? `${effectivePortal.nameBn}-এ আপনাকে স্বাগতম`
@@ -691,7 +794,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
             </div>
 
             {effectivePortal.admissionOpen && (
-              <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+              <div className="mt-6 pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <p className="text-sm font-semibold text-orange-400">
                     {language === 'bn'
@@ -718,8 +821,16 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
             )}
           </div>
 
-          {/* Right Column: Live Institutional Metrics + Scannable Portal QR */}
-          <div className="lg:col-span-4 flex flex-col justify-between gap-6">
+          {/* Right Column: Next Visual Event Card + Live Institutional Metrics + Scannable Portal QR */}
+          <div className="lg:col-span-4 flex flex-col justify-between gap-5">
+            {tvChannel !== 'events' && publicEvents.length > 0 && (
+              <TvNextEventMiniCard
+                event={publicEvents[0]}
+                language={language}
+                variant="dark"
+                onOpenSlide={() => setTvChannel('events')}
+              />
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5">
                 <p className="text-xs text-slate-400">

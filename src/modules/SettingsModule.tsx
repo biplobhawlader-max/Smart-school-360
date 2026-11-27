@@ -4,10 +4,12 @@ import { useSchool } from '../context/SchoolContext';
 import { ROLE_LABELS, ROLE_PERMISSIONS } from '../lib/utils';
 import { UserRole } from '../types';
 import { AuditTrailInspector } from '../components/AuditTrailInspector';
+import { BackupRestorePanel } from '../components/BackupRestorePanel';
 import { OnboardingAndBrandingStudio } from '../components/OnboardingAndBrandingStudio';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SuperAdminAccessPanel } from '../components/SuperAdminAccessPanel';
 import { UserRoleManagementPanel } from '../components/UserRoleManagementPanel';
+import { buildFullSchoolBackup, triggerBackupJsonDownload } from '../lib/backupRestore';
 
 export const SettingsModule: React.FC = () => {
   const {
@@ -19,6 +21,7 @@ export const SettingsModule: React.FC = () => {
     logAudit,
     pushToast,
     schoolId,
+    firebaseUser,
     effectiveRole,
     isSuperAdmin,
   } = useSchool();
@@ -59,40 +62,32 @@ export const SettingsModule: React.FC = () => {
     }
   };
 
-  const handleDownloadBackup = () => {
-    const backup = {
-      exportedAt: new Date().toISOString(),
-      schoolId,
-      school: data.school,
-      counts: {
-        students: data.students.length,
-        staff: data.staff.length,
-        attendance: data.attendance.length,
-        marks: data.marks.length,
-        fees: data.fees.length,
-      },
-      students: data.students,
-      staff: data.staff,
-      academics: data.academics,
-      routines: data.routines,
-      attendance: data.attendance,
-      exams: data.exams,
-      marks: data.marks,
-      fees: data.fees,
-      expenses: data.expenses,
-      notices: data.notices,
-      libraryBooks: data.libraryBooks,
-      transport: data.transport,
-      inventory: data.inventory,
-      payroll: data.payroll,
-    };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `smart-school-360-backup-${schoolId}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadBackup = async () => {
+    try {
+      const payload = buildFullSchoolBackup({
+        schoolId,
+        exportedBy: firebaseUser?.email || 'admin',
+        data,
+        includeSchoolProfile: true,
+      });
+      const filename = triggerBackupJsonDownload(payload);
+      await logAudit(
+        'EXPORT_BACKUP',
+        'Settings',
+        `Exported full JSON backup (${payload.totalRecords} records across ${Object.keys(payload.collections).length} collections) -> ${filename}`
+      );
+      pushToast({
+        title: language === 'bn' ? 'সম্পূর্ণ ডাটাবেস ব্যাকআপ ডাউনলোড হয়েছে' : 'Full database backup downloaded',
+        message: `${filename} (${payload.totalRecords} ${language === 'bn' ? 'রেকর্ড' : 'records'})`,
+        type: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: language === 'bn' ? 'ব্যাকআপ ত্রুটি' : 'Backup error',
+        message: err instanceof Error ? err.message : String(err),
+        type: 'error',
+      });
+    }
   };
 
   return (
@@ -132,6 +127,9 @@ export const SettingsModule: React.FC = () => {
 
       {/* 5-Minute Smart Onboarding, Branding Studio, Bulk CSV Import & Year-End Promotion */}
       <OnboardingAndBrandingStudio canEdit={canEdit} />
+
+      {/* Full Firestore JSON Backup & Rule-Compliant Restore Studio */}
+      <BackupRestorePanel canEdit={canEdit} />
 
       {/* Super Admin Delegated Admin Access Control */}
       <SuperAdminAccessPanel />

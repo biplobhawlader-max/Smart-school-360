@@ -2,6 +2,7 @@ import { Language, ModuleKey } from './types';
 
 export const NAV_LABELS: Record<ModuleKey, { bn: string; en: string }> = {
   dashboard: { bn: 'ড্যাশবোর্ড', en: 'Dashboard' },
+  campuses: { bn: 'মাল্টিক্যাম্পাস হাব', en: 'Multi-Campus Hub' },
   students: { bn: 'শিক্ষার্থী ব্যবস্থাপনা', en: 'Students' },
   staff: { bn: 'শিক্ষক, এইচআর ও বেতন', en: 'Teachers & HR' },
   attendance: { bn: 'স্মার্ট উপস্থিতি', en: 'Attendance' },

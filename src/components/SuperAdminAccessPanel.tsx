@@ -27,6 +27,7 @@ import { UserPhotoUploader } from './UserPhotoUploader';
 const DELEGATED_ADMIN_ROLES: UserRole[] = ['admin', 'principal', 'vice_principal'];
 
 const CONFIGURABLE_MODULES: ModuleKey[] = [
+  'campuses',
   'students',
   'staff',
   'attendance',

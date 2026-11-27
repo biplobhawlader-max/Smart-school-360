@@ -161,7 +161,7 @@ service cloud.firestore {
 
     function isValidSchool(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'nameBn', 'nameEn', 'eiin', 'academicYear', 'ownerUid', 'linkedUserUids', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'ownerUid', 'linkedUserUids', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'ownerUid', 'linkedUserUids', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.nameBn, 1, 200)
         && isValidString(data.nameEn, 1, 200)
@@ -170,6 +170,13 @@ service cloud.firestore {
         && (!('address' in data) || isValidString(data.address, 0, 300))
         && (!('phone' in data) || isValidString(data.phone, 0, 40))
         && (!('email' in data) || isValidString(data.email, 0, 150))
+        && (!('campusCode' in data) || isValidString(data.campusCode, 0, 24))
+        && (!('campusType' in data) || data.campusType in ['Main Campus', 'Branch Campus', 'Boys Campus', 'Girls Campus', 'English Version', 'College Wing', 'Pre-Primary Wing'])
+        && (!('campusCity' in data) || isValidString(data.campusCity, 0, 80))
+        && (!('campusHeadName' in data) || isValidString(data.campusHeadName, 0, 120))
+        && (!('campusStatus' in data) || data.campusStatus in ['Active', 'Launching', 'Archived'])
+        && (!('parentGroupName' in data) || isValidString(data.parentGroupName, 0, 160))
+        && (!('isMainCampus' in data) || data.isMainCampus is bool)
         && (!('gradingScale' in data) || isValidMapArray(data.gradingScale, 15))
         && (!('examResultConfig' in data) || data.examResultConfig is map)
         && (!('integrations' in data) || data.integrations is map)
@@ -235,7 +242,7 @@ service cloud.firestore {
 
     function isValidStaff(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'department', 'designation', 'baseSalary', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.employeeCode, 2, 40)
         && isValidString(data.nameBn, 1, 120)
@@ -249,6 +256,7 @@ service cloud.firestore {
         && (!('experienceYears' in data) || (data.experienceYears is int && data.experienceYears >= 0 && data.experienceYears <= 60))
         && (!('phone' in data) || isValidString(data.phone, 0, 30))
         && (!('email' in data) || isValidString(data.email, 0, 150))
+        && (!('dob' in data) || isValidString(data.dob, 0, 30))
         && (!('joiningDate' in data) || isValidString(data.joiningDate, 0, 30))
         && (!('assignedClasses' in data) || isValidStringArray(data.assignedClasses, 20))
         && (!('performanceScore' in data) || (data.performanceScore is number && data.performanceScore >= 0 && data.performanceScore <= 100))
@@ -704,9 +712,33 @@ service cloud.firestore {
         && (!('answersSummary' in data) || isValidString(data.answersSummary, 0, 500));
     }
 
+    function isValidAcademicEvent(data, schoolId) {
+      return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'titleBn', 'titleEn', 'startDate', 'allDay', 'category', 'colorTheme', 'audience', 'isHoliday', 'showOnTv', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'titleBn', 'titleEn', 'description', 'startDate', 'endDate', 'startTime', 'endTime', 'allDay', 'category', 'customCategoryLabel', 'colorTheme', 'visualPreset', 'bannerImageUrl', 'location', 'audience', 'isHoliday', 'showOnTv', 'tvSpotlight', 'createdAt', 'updatedAt'])
+        && hasBaseTenantFields(data, schoolId)
+        && isValidString(data.titleBn, 1, 160)
+        && isValidString(data.titleEn, 1, 160)
+        && isValidString(data.startDate, 8, 20)
+        && data.allDay is bool
+        && data.category in ['Holiday', 'Exam', 'Academic', 'Cultural', 'Sports', 'Meeting', 'National', 'Custom']
+        && data.colorTheme in ['orange', 'emerald', 'blue', 'rose', 'amber', 'violet', 'teal', 'slate']
+        && isValidString(data.audience, 1, 80)
+        && data.isHoliday is bool
+        && data.showOnTv is bool
+        && (!('description' in data) || isValidString(data.description, 0, 800))
+        && (!('endDate' in data) || isValidString(data.endDate, 0, 20))
+        && (!('startTime' in data) || isValidString(data.startTime, 0, 20))
+        && (!('endTime' in data) || isValidString(data.endTime, 0, 20))
+        && (!('customCategoryLabel' in data) || isValidString(data.customCategoryLabel, 0, 60))
+        && (!('visualPreset' in data) || data.visualPreset in ['auto', 'sports', 'cultural', 'science', 'academic', 'campus', 'none'])
+        && (!('bannerImageUrl' in data) || isValidPhotoUrl(data.bannerImageUrl))
+        && (!('location' in data) || isValidString(data.location, 0, 120))
+        && (!('tvSpotlight' in data) || data.tvSpotlight is bool);
+    }
+
     function isValidPublicPortal(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'academicYear', 'admissionOpen', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'sampleVerificationCodes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.nameBn, 1, 200)
         && isValidString(data.nameEn, 1, 200)
@@ -727,6 +759,7 @@ service cloud.firestore {
         && (!('admissionClasses' in data) || isValidStringArray(data.admissionClasses, 15))
         && (!('stats' in data) || data.stats is map)
         && (!('publicNotices' in data) || isValidMapArray(data.publicNotices, 15))
+        && (!('publicEvents' in data) || isValidMapArray(data.publicEvents, 20))
         && (!('sampleVerificationCodes' in data) || isValidStringArray(data.sampleVerificationCodes, 10));
     }
 
@@ -774,7 +807,7 @@ service cloud.firestore {
         && isValidPublicPortal(incoming(), schoolId)
         && immutableTenantFields()
         && isSchoolAdmin(schoolId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'sampleVerificationCodes', 'linkedUserUids', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'linkedUserUids', 'updatedAt']);
       allow delete: if isValidId(schoolId) && isBootstrapAdmin();
     }
 
@@ -835,7 +868,7 @@ service cloud.firestore {
         && isValidSchool(incoming(), schoolId)
         && immutableTenantFields()
         && isSchoolAdmin(schoolId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt']);
       allow delete: if isValidId(schoolId) && isBootstrapAdmin();
 
       // 3. School Members (Super Admin Hierarchy + Delegated Admin Permissions)
@@ -926,7 +959,7 @@ service cloud.firestore {
           && isValidStaff(incoming(), schoolId)
           && immutableTenantFields()
           && (isSchoolAdmin(schoolId) || (isSchoolMember(schoolId) && schoolRole(schoolId) == 'hr_manager'))
-          && incoming().diff(existing()).affectedKeys().hasOnly(['employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'linkedUserUids', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'linkedUserUids', 'updatedAt']);
         allow delete: if isValidId(schoolId) && isValidId(staffId) && isSchoolAdmin(schoolId);
       }
 
@@ -1500,6 +1533,24 @@ service cloud.firestore {
           && schoolExists(schoolId) && (isBootstrapAdmin() || isSchoolMember(schoolId));
         allow update: if false;
         allow delete: if isValidId(schoolId) && isValidId(attemptId) && isSchoolAdmin(schoolId);
+      }
+
+      // 32. Dynamic Customizable Academic Calendar Events & TV Mode Visual Showcase
+      match /academic_events/{eventId} {
+        allow get: if isValidId(schoolId) && isValidId(eventId) && (isBootstrapAdmin() || isSchoolMember(schoolId));
+        allow list: if canListTenantDoc();
+        allow create: if isVerified() && isValidId(schoolId) && isValidId(eventId)
+          && isValidAcademicEvent(incoming(), schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && schoolExists(schoolId) && isSchoolStaff(schoolId);
+        allow update: if isVerified() && isValidId(schoolId) && isValidId(eventId)
+          && isValidAcademicEvent(incoming(), schoolId)
+          && immutableTenantFields()
+          && isSchoolStaff(schoolId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'description', 'startDate', 'endDate', 'startTime', 'endTime', 'allDay', 'category', 'customCategoryLabel', 'colorTheme', 'visualPreset', 'bannerImageUrl', 'location', 'audience', 'isHoliday', 'showOnTv', 'tvSpotlight', 'linkedUserUids', 'updatedAt']);
+        allow delete: if isValidId(schoolId) && isValidId(eventId) && (isSchoolAdmin(schoolId) || (isSchoolStaff(schoolId) && existing().ownerUid == request.auth.uid));
       }
     }
   }

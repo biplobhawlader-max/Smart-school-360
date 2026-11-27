@@ -8,10 +8,12 @@ import {
   DEFAULT_SCHOOL_NAME_EN,
   resolveGlobalSchoolName,
 } from './firebase';
+import { sortEventsForTv } from './academicCalendar';
 import {
   AdmissionApplication,
   FeeInvoice,
   IssuedCertificate,
+  PublicPortalEvent,
   PublicPortalNotice,
   PublicPortalSnapshot,
   PublicVerificationDoc,
@@ -198,6 +200,32 @@ export async function syncPublicPortalAndVerifications(params: {
       authorName: n.authorName.slice(0, 100),
     }));
 
+  const publicEvents: PublicPortalEvent[] = sortEventsForTv(
+    (data.academicEvents || []).filter((ev) => ev.showOnTv !== false)
+  )
+    .slice(0, 15)
+    .map((ev) => ({
+      id: ev.id,
+      titleBn: ev.titleBn.slice(0, 160),
+      titleEn: ev.titleEn.slice(0, 160),
+      description: (ev.description || '').slice(0, 500),
+      startDate: ev.startDate,
+      endDate: ev.endDate || ev.startDate,
+      startTime: ev.startTime || '',
+      endTime: ev.endTime || '',
+      allDay: Boolean(ev.allDay),
+      category: ev.category,
+      customCategoryLabel: ev.customCategoryLabel || '',
+      colorTheme: ev.colorTheme,
+      visualPreset: ev.visualPreset || 'auto',
+      bannerImageUrl:
+        ev.bannerImageUrl && ev.bannerImageUrl.length <= 45000 ? ev.bannerImageUrl : '',
+      location: (ev.location || '').slice(0, 120),
+      audience: (ev.audience || 'All').slice(0, 80),
+      isHoliday: Boolean(ev.isHoliday),
+      tvSpotlight: Boolean(ev.tvSpotlight),
+    }));
+
   const linkedUserUids = Array.from(
     new Set([ownerUid, ...(school.linkedUserUids || [])])
   ).slice(0, 50);
@@ -258,6 +286,7 @@ export async function syncPublicPortalAndVerifications(params: {
       activeClasses,
     },
     publicNotices,
+    publicEvents,
     sampleVerificationCodes: sampleCodes,
     linkedUserUids,
     updatedAt: serverTimestamp(),

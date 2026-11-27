@@ -20,12 +20,15 @@ import {
   Users,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
+import { sortEventsForTv, TvDisplayEvent } from '../lib/academicCalendar';
 import { DEFAULT_SCHOOL_EIIN, DEFAULT_SCHOOL_NAME_BN, DEFAULT_SCHOOL_NAME_EN } from '../lib/firebase';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, formatBDDate, formatNumber, getTodayISO, toBnDigits } from '../lib/utils';
+import { TvBirthdayWishPanel } from './TvBirthdayWishPanel';
 import { TvBroadcastClock } from './TvBroadcastClock';
+import { TvEventShowcaseSlide, TvNextEventMiniCard } from './TvEventShowcaseSlide';
 
-type SlideKey = 'notices' | 'exams' | 'admissions' | 'honors';
+type SlideKey = 'calendar' | 'notices' | 'exams' | 'admissions' | 'honors';
 
 interface SchoolTvDisplayModeProps {
   autoLaunchFullscreen?: boolean;
@@ -50,6 +53,7 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
   const [paused, setPaused] = useState<boolean>(false);
   const [activeSlideIndex, setActiveSlideIndex] = useState<number>(0);
   const [enabledSlides, setEnabledSlides] = useState<Record<SlideKey, boolean>>({
+    calendar: true,
     notices: true,
     exams: true,
     admissions: true,
@@ -106,10 +110,10 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
   }, [isTvOpen]);
 
   const activeSlideKeys = useMemo<SlideKey[]>(() => {
-    const list = (['notices', 'exams', 'admissions', 'honors'] as SlideKey[]).filter(
+    const list = (['calendar', 'notices', 'exams', 'admissions', 'honors'] as SlideKey[]).filter(
       (key) => enabledSlides[key]
     );
-    return list.length > 0 ? list : ['notices'];
+    return list.length > 0 ? list : ['calendar'];
   }, [enabledSlides]);
 
   const currentSlideKey = activeSlideKeys[activeSlideIndex % activeSlideKeys.length];
@@ -194,6 +198,36 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
   const sortedNotices = useMemo(() => {
     return [...data.notices].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   }, [data.notices]);
+
+  const tvCalendarEvents = useMemo<TvDisplayEvent[]>(() => {
+    const explicit = (data.academicEvents || []).filter((ev) => ev.showOnTv !== false);
+    if (explicit.length > 0) {
+      return sortEventsForTv(explicit);
+    }
+    // Fallback to upcoming exams as visual calendar items if no custom calendar events yet
+    return sortEventsForTv(
+      (data.exams || [])
+        .filter((ex) => Boolean(ex.startDate))
+        .map((ex) => ({
+          id: `exam_tv_${ex.id}`,
+          titleBn: `${ex.title} (${ex.className})`,
+          titleEn: `${ex.title} (${ex.className})`,
+          description: `${ex.term} · ${ex.status}`,
+          startDate: ex.startDate,
+          endDate: ex.endDate || ex.startDate,
+          startTime: '10:00',
+          endTime: '13:00',
+          allDay: false,
+          category: 'Exam' as const,
+          colorTheme: 'blue' as const,
+          visualPreset: 'academic' as const,
+          location: ex.className,
+          audience: ex.className,
+          isHoliday: false,
+          tvSpotlight: ex.status === 'Ongoing',
+        }))
+    );
+  }, [data.academicEvents, data.exams]);
 
   const upcomingExams = useMemo(() => {
     return [...data.exams]
@@ -288,7 +322,13 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
   const tickerMessages = useMemo(() => {
     const items: string[] = [];
     if (customTicker.trim()) items.push(customTicker.trim());
-    sortedNotices.slice(0, 5).forEach((n) => {
+    tvCalendarEvents.slice(0, 4).forEach((ev) => {
+      const title = language === 'bn' ? ev.titleBn || ev.titleEn : ev.titleEn || ev.titleBn;
+      items.push(
+        `${title} (${formatBDDate(ev.startDate, language)})${ev.location ? ` · ${ev.location}` : ''}`
+      );
+    });
+    sortedNotices.slice(0, 4).forEach((n) => {
       items.push(`${n.title} — ${n.content.slice(0, 120)}`);
     });
     if (items.length === 0) {
@@ -299,7 +339,7 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
       );
     }
     return items;
-  }, [customTicker, sortedNotices, language, schoolName, data.school?.academicYear]);
+  }, [customTicker, tvCalendarEvents, sortedNotices, language, schoolName, data.school?.academicYear]);
 
   const [tickerIndex, setTickerIndex] = useState(0);
   useEffect(() => {
@@ -324,6 +364,11 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
     const dividerColor = isDarkTv ? 'border-slate-800' : 'border-slate-200';
 
     const slideMeta: Record<SlideKey, { bn: string; en: string; icon: React.FC<{ className?: string }> }> = {
+      calendar: {
+        bn: 'একাডেমিক ক্যালেন্ডার ও আসন্ন ইভেন্ট',
+        en: 'Academic Calendar & Campus Events',
+        icon: CalendarDays,
+      },
       notices: { bn: 'অফিশিয়াল নোটিশ বোর্ড', en: 'Official Notice Board', icon: Bell },
       exams: { bn: 'আসন্ন পরীক্ষার সময়সূচি', en: 'Upcoming Examinations', icon: CalendarDays },
       admissions: { bn: 'অনলাইন ভর্তি তথ্যকেন্দ্র', en: 'Online Admission Desk', icon: UserPlus },
@@ -467,6 +512,17 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* SLIDE 0: ACADEMIC CALENDAR VISUAL SHOWCASE */}
+              {currentSlideKey === 'calendar' && (
+                <TvEventShowcaseSlide
+                  events={tvCalendarEvents}
+                  language={language}
+                  variant={isDarkTv ? 'dark' : 'light'}
+                  paused={paused}
+                  rotateSeconds={Math.max(5, Math.min(slideSeconds, 8))}
+                />
+              )}
 
               {/* SLIDE 1: NOTICES */}
               {currentSlideKey === 'notices' && (
@@ -738,8 +794,36 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
             </div>
           </section>
 
-          {/* Right Live Campus Telemetry Column (4 cols) */}
+          {/* Right Live Campus Telemetry & Birthday Pavilion Column (4 cols) */}
           <aside className="lg:col-span-4 flex flex-col gap-5">
+            {/* Birthday Wish Pavilion displayed alongside Calendar Events slide */}
+            {currentSlideKey === 'calendar' && (
+              <TvBirthdayWishPanel
+                staff={data.staff}
+                students={data.students}
+                schoolName={schoolName}
+                language={language}
+                variant={isDarkTv ? 'dark' : 'light'}
+                paused={paused}
+                rotateSeconds={6}
+                compact
+                referenceDate={now}
+              />
+            )}
+
+            {/* Persistent Visual Next-Event Card when showing other slides */}
+            {currentSlideKey !== 'calendar' && tvCalendarEvents.length > 0 && (
+              <TvNextEventMiniCard
+                event={tvCalendarEvents[0]}
+                language={language}
+                variant={isDarkTv ? 'dark' : 'light'}
+                onOpenSlide={() => {
+                  const calIdx = activeSlideKeys.indexOf('calendar');
+                  if (calIdx >= 0) setActiveSlideIndex(calIdx);
+                }}
+              />
+            )}
+
             {/* Today's Attendance Card */}
             <div className={`rounded-2xl border p-5 space-y-4 ${panelSurface}`}>
               <div className="flex items-center justify-between">
@@ -932,6 +1016,7 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               {(
                 [
+                  ['calendar', 'ক্যালেন্ডার ইভেন্ট', 'Calendar Events'],
                   ['notices', 'নোটিশ', 'Notices'],
                   ['exams', 'পরীক্ষা', 'Exams'],
                   ['admissions', 'ভর্তি', 'Admissions'],
