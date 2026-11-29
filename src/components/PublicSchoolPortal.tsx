@@ -39,7 +39,7 @@ import {
   resolveGlobalSchoolName,
 } from '../lib/firebase';
 import {
-  fetchPublicPortalSnapshot,
+  fetchPublicPortalSnapshotFromServer,
   lookupPublicVerification,
   normalizeVerificationCode,
   PENDING_PUBLIC_ADMISSION_KEY,
@@ -193,19 +193,44 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     }
   }, []);
 
+  // Outside preview mode, never leak another Chrome tab's admin localStorage branch campus into the public homepage
   const activePortalSchoolId = isPreviewMode
     ? schoolId || DEFAULT_SCHOOL_ID
-    : requestedCampusId || schoolId || DEFAULT_SCHOOL_ID;
+    : requestedCampusId || DEFAULT_SCHOOL_ID;
 
-  // Subscribe to live non-PII public_portal/{activePortalSchoolId} so every device gets instant global updates
+  // Subscribe to live non-PII public_portal/{activePortalSchoolId} + refresh from server on tab focus
   useEffect(() => {
     setLoadingSnapshot(true);
+    let active = true;
     const unsub = subscribePublicPortalSnapshot(
       activePortalSchoolId,
-      (snap) => setPublicSnapshot(snap),
-      () => setLoadingSnapshot(false)
+      (snap) => {
+        if (active) setPublicSnapshot(snap);
+      },
+      () => {
+        if (active) setLoadingSnapshot(false);
+      }
     );
-    return () => unsub();
+
+    const refreshFromServer = () => {
+      if (document.visibilityState === 'hidden') return;
+      void fetchPublicPortalSnapshotFromServer(activePortalSchoolId).then((fresh) => {
+        if (active && fresh) {
+          setPublicSnapshot(fresh);
+          setLoadingSnapshot(false);
+        }
+      });
+    };
+
+    window.addEventListener('focus', refreshFromServer);
+    document.addEventListener('visibilitychange', refreshFromServer);
+
+    return () => {
+      active = false;
+      unsub();
+      window.removeEventListener('focus', refreshFromServer);
+      document.removeEventListener('visibilitychange', refreshFromServer);
+    };
   }, [activePortalSchoolId]);
 
   // Auto-run verification if ?verify=CODE was present in URL
@@ -225,8 +250,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   }, [tvMode]);
 
   const effectivePortal = useMemo(() => {
-    // If logged in (preview mode) and live school data exists, merge fresh live data seamlessly
-    if (firebaseUser && data.school) {
+    // If logged in and viewing the matching campus, merge fresh live collection data seamlessly
+    if (firebaseUser && data.school && data.school.id === activePortalSchoolId) {
       const liveNotices: PublicPortalNotice[] = [...data.notices]
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
         .slice(0, 12)
@@ -241,8 +266,13 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
       const activeStudents = data.students.filter((s) => s.status === 'Active').length;
       const activeTeachers = data.staff.filter((s) => s.status === 'Active').length;
       const passed = data.marks.filter((m) => m.passed).length;
+      const snapshotPassRate = Number(publicSnapshot?.stats?.passRatePercent ?? 0);
       const passRate =
-        data.marks.length > 0 ? Math.round((passed / data.marks.length) * 100) : 98;
+        data.marks.length > 0
+          ? Math.round((passed / data.marks.length) * 100)
+          : snapshotPassRate > 0 && snapshotPassRate <= 100
+          ? snapshotPassRate
+          : DEFAULT_PUBLIC_SNAPSHOT.stats!.passRatePercent;
       const liveSampleCodes = [
         ...data.certificates.slice(0, 2).map((c) => c.certificateNo),
         ...data.fees.filter((f) => f.paidAmount > 0).slice(0, 2).map((f) => f.invoiceNo),
@@ -274,6 +304,9 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
           tvSpotlight: ev.tvSpotlight,
         }));
 
+      const snapshotStudents = Number(publicSnapshot?.stats?.totalStudents ?? 0);
+      const snapshotTeachers = Number(publicSnapshot?.stats?.totalTeachers ?? 0);
+
       return {
         ...DEFAULT_PUBLIC_SNAPSHOT,
         ...publicSnapshot,
@@ -285,8 +318,8 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
         email: data.school.email || DEFAULT_PUBLIC_SNAPSHOT.email,
         academicYear: data.school.academicYear || DEFAULT_PUBLIC_SNAPSHOT.academicYear,
         stats: {
-          totalStudents: activeStudents || publicSnapshot?.stats?.totalStudents || 0,
-          totalTeachers: activeTeachers || publicSnapshot?.stats?.totalTeachers || 0,
+          totalStudents: activeStudents > 0 ? activeStudents : snapshotStudents,
+          totalTeachers: activeTeachers > 0 ? activeTeachers : snapshotTeachers,
           passRatePercent: passRate,
           activeClasses: Math.max(
             6,
@@ -303,12 +336,34 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     }
 
     if (publicSnapshot) {
+      const rawStats = publicSnapshot.stats;
+      const parsedStudents = Number(rawStats?.totalStudents);
+      const parsedTeachers = Number(rawStats?.totalTeachers);
+      const parsedPassRate = Number(rawStats?.passRatePercent);
+      const parsedClasses = Number(rawStats?.activeClasses);
+      const normalizedStats = {
+        totalStudents: Number.isFinite(parsedStudents)
+          ? parsedStudents
+          : DEFAULT_PUBLIC_SNAPSHOT.stats!.totalStudents,
+        totalTeachers: Number.isFinite(parsedTeachers)
+          ? parsedTeachers
+          : DEFAULT_PUBLIC_SNAPSHOT.stats!.totalTeachers,
+        passRatePercent:
+          Number.isFinite(parsedPassRate) && parsedPassRate > 0 && parsedPassRate <= 100
+            ? parsedPassRate
+            : DEFAULT_PUBLIC_SNAPSHOT.stats!.passRatePercent,
+        activeClasses:
+          Number.isFinite(parsedClasses) && parsedClasses > 0
+            ? parsedClasses
+            : DEFAULT_PUBLIC_SNAPSHOT.stats!.activeClasses,
+      };
+
       return {
         ...DEFAULT_PUBLIC_SNAPSHOT,
         ...publicSnapshot,
         nameBn: resolveGlobalSchoolName(publicSnapshot.nameBn, DEFAULT_SCHOOL_NAME_BN),
         nameEn: resolveGlobalSchoolName(publicSnapshot.nameEn, DEFAULT_SCHOOL_NAME_EN),
-        stats: publicSnapshot.stats || DEFAULT_PUBLIC_SNAPSHOT.stats,
+        stats: normalizedStats,
         publicNotices: publicSnapshot.publicNotices || [],
         publicEvents: publicSnapshot.publicEvents || [],
         sampleVerificationCodes: publicSnapshot.sampleVerificationCodes || [],
@@ -316,7 +371,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     }
 
     return DEFAULT_PUBLIC_SNAPSHOT;
-  }, [firebaseUser, data, publicSnapshot]);
+  }, [firebaseUser, data, publicSnapshot, activePortalSchoolId]);
 
   const publicNotices = effectivePortal.publicNotices || [];
   const publicEvents = useMemo(
@@ -391,7 +446,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     setSyncingPortal(true);
     try {
       const res = await syncPublicPortal();
-      const fresh = await fetchPublicPortalSnapshot(activePortalSchoolId);
+      const fresh = await fetchPublicPortalSnapshotFromServer(activePortalSchoolId);
       if (fresh) setPublicSnapshot(fresh);
       pushToast({
         title:

@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   arrayRemove,
@@ -324,6 +332,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [campusesLoading, setCampusesLoading] = useState(true);
   const [campusMetrics, setCampusMetrics] = useState<Record<string, CampusMetricsSummary>>({});
   const [metricsLoading, setMetricsLoading] = useState(false);
+  const [corePublicHydratedSchool, setCorePublicHydratedSchool] = useState<string>('');
   const [activeCampusId, setActiveCampusId] = useState<string>(() => {
     try {
       const urlCampus = new URLSearchParams(window.location.search).get('campus')?.trim() || '';
@@ -682,11 +691,32 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!authReady || !firebaseUser || !profile) return;
 
     setData({ ...initialData, loading: true });
+    setCorePublicHydratedSchool('');
     noticesInitializedRef.current = false;
     knownNoticeIdsRef.current.clear();
 
     const unsubscribers: Array<() => void> = [];
     const activeSchool = schoolId;
+    const requiredCoreCols = new Set(['students', 'staff', 'marks', 'notices', 'academic_events']);
+    const hydratedCoreCols = new Set<string>();
+    let hydrationSignaled = false;
+    const markCoreHydrated = (colName: string, fromCache: boolean, count: number) => {
+      if (!requiredCoreCols.has(colName)) return;
+      // Wait for server confirmation or non-empty data before marking a core collection ready
+      if (fromCache && count === 0) return;
+      hydratedCoreCols.add(colName);
+      if (!hydrationSignaled && hydratedCoreCols.size >= requiredCoreCols.size) {
+        hydrationSignaled = true;
+        setCorePublicHydratedSchool(activeSchool);
+      }
+    };
+    // Offline fallback: if user is genuinely offline with empty cache, unblock hydration after 4s
+    const offlineFallbackTimer = window.setTimeout(() => {
+      if (!hydrationSignaled) {
+        hydrationSignaled = true;
+        setCorePublicHydratedSchool(activeSchool);
+      }
+    }, 4000);
 
     // School document listener
     const schoolDocRef = doc(db, 'schools', activeSchool);
@@ -763,6 +793,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             hasPendingWrites: snapshot.metadata.hasPendingWrites,
             loading: false,
           }));
+          markCoreHydrated(colName, snapshot.metadata.fromCache, items.length);
           if (onNewItems) onNewItems(items);
         },
         (error) => {
@@ -830,6 +861,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     bindCollection<AuditLog>('audit_logs', 'auditLogs');
 
     return () => {
+      window.clearTimeout(offlineFallbackTimer);
       unsubscribers.forEach((fn) => fn());
     };
   }, [authReady, firebaseUser, profile, schoolId, isBootstrap, pushToast]);
@@ -1377,66 +1409,127 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return result;
   }, [firebaseUser, schoolId, data]);
 
-  // Silent background migration (if legacy placeholder remains) & sync of Public School Portal snapshot for admins
-  const autoPublicSyncedRef = useRef<string>('');
+  // Silent background migration & reactive sync of Public School Portal snapshot for admins
+  // CRITICAL: Only sync AFTER core collections (students, staff, marks, notices, academic_events) finish hydrating
+  // so we never overwrite real Firestore stats with premature 0-counts, and keep public stats live as data changes.
+  const brandMigratedRef = useRef<string>('');
+  const fullVerificationSyncedRef = useRef<string>('');
+  const lastPublicSyncSignatureRef = useRef<string>('');
+
+  const publicSyncSignature = useMemo(() => {
+    if (!data.school || data.school.id !== schoolId) return '';
+    const activeStudentsCount = data.students.filter((s) => s.status === 'Active').length;
+    const activeTeachersCount = data.staff.filter((s) => s.status === 'Active').length;
+    const passedMarksCount = data.marks.filter((m) => m.passed).length;
+    return [
+      schoolId,
+      data.school.nameBn || '',
+      data.school.nameEn || '',
+      data.school.eiin || '',
+      data.school.academicYear || '',
+      data.school.phone || '',
+      data.school.address || '',
+      activeStudentsCount,
+      activeTeachersCount,
+      data.marks.length,
+      passedMarksCount,
+      data.notices.length,
+      data.academicEvents.length,
+      data.certificates.length,
+      data.admissions.length,
+    ].join('|');
+  }, [
+    schoolId,
+    data.school,
+    data.students,
+    data.staff,
+    data.marks,
+    data.notices.length,
+    data.academicEvents.length,
+    data.certificates.length,
+    data.admissions.length,
+  ]);
+
   useEffect(() => {
     if (
-      autoPublicSyncedRef.current === schoolId ||
       !firebaseUser ||
       !authReady ||
       data.loading ||
       !data.school ||
       data.school.id !== schoolId ||
+      corePublicHydratedSchool !== schoolId ||
+      !publicSyncSignature ||
+      lastPublicSyncSignatureRef.current === publicSyncSignature ||
       !ADMIN_ROLES.includes(actualRole)
     ) {
       return;
     }
-    autoPublicSyncedRef.current = schoolId;
 
-    const runSync = async () => {
-      let effectiveSchool = data.school!;
-      const needsBrandUpgrade =
-        isLegacyDefaultSchoolName(effectiveSchool.nameBn) ||
-        isLegacyDefaultSchoolName(effectiveSchool.nameEn);
+    const timer = window.setTimeout(() => {
+      const signatureAtRun = publicSyncSignature;
+      const runSync = async () => {
+        let effectiveSchool = data.school!;
+        if (brandMigratedRef.current !== schoolId) {
+          brandMigratedRef.current = schoolId;
+          const needsBrandUpgrade =
+            isLegacyDefaultSchoolName(effectiveSchool.nameBn) ||
+            isLegacyDefaultSchoolName(effectiveSchool.nameEn);
 
-      if (needsBrandUpgrade) {
-        const patch: Partial<School> = {
-          nameBn: isLegacyDefaultSchoolName(effectiveSchool.nameBn)
-            ? DEFAULT_SCHOOL_NAME_BN
-            : effectiveSchool.nameBn,
-          nameEn: isLegacyDefaultSchoolName(effectiveSchool.nameEn)
-            ? DEFAULT_SCHOOL_NAME_EN
-            : effectiveSchool.nameEn,
-          eiin:
-            !effectiveSchool.eiin || effectiveSchool.eiin === 'EIIN-197116'
-              ? DEFAULT_SCHOOL_EIIN
-              : effectiveSchool.eiin,
-          email:
-            !effectiveSchool.email || effectiveSchool.email === 'info@dhakaacademy.edu.bd'
-              ? DEFAULT_SCHOOL_EMAIL
-              : effectiveSchool.email,
-        };
-        try {
-          await updateDoc(doc(db, 'schools', schoolId), {
-            ...patch,
-            updatedAt: serverTimestamp(),
-          });
-          effectiveSchool = { ...effectiveSchool, ...patch };
-        } catch (err) {
-          console.warn('Legacy school name migration skipped:', err);
+          if (needsBrandUpgrade) {
+            const patch: Partial<School> = {
+              nameBn: isLegacyDefaultSchoolName(effectiveSchool.nameBn)
+                ? DEFAULT_SCHOOL_NAME_BN
+                : effectiveSchool.nameBn,
+              nameEn: isLegacyDefaultSchoolName(effectiveSchool.nameEn)
+                ? DEFAULT_SCHOOL_NAME_EN
+                : effectiveSchool.nameEn,
+              eiin:
+                !effectiveSchool.eiin || effectiveSchool.eiin === 'EIIN-197116'
+                  ? DEFAULT_SCHOOL_EIIN
+                  : effectiveSchool.eiin,
+              email:
+                !effectiveSchool.email || effectiveSchool.email === 'info@dhakaacademy.edu.bd'
+                  ? DEFAULT_SCHOOL_EMAIL
+                  : effectiveSchool.email,
+            };
+            try {
+              await updateDoc(doc(db, 'schools', schoolId), {
+                ...patch,
+                updatedAt: serverTimestamp(),
+              });
+              effectiveSchool = { ...effectiveSchool, ...patch };
+            } catch (err) {
+              console.warn('Legacy school name migration skipped:', err);
+            }
+          }
         }
-      }
 
-      await syncPublicPortalAndVerifications({
-        schoolId,
-        ownerUid: firebaseUser.uid,
-        data,
-        schoolOverride: effectiveSchool,
-      });
-    };
+        const isFirstFullSync = fullVerificationSyncedRef.current !== schoolId;
+        await syncPublicPortalAndVerifications({
+          schoolId,
+          ownerUid: firebaseUser.uid,
+          data,
+          schoolOverride: effectiveSchool,
+          skipVerifications: !isFirstFullSync,
+          preserveNonZeroStats: data.fromCache,
+        });
+        fullVerificationSyncedRef.current = schoolId;
+        lastPublicSyncSignatureRef.current = signatureAtRun;
+      };
 
-    void runSync().catch((err) => console.warn('Auto public portal sync skipped:', err));
-  }, [firebaseUser, authReady, data, actualRole, schoolId]);
+      void runSync().catch((err) => console.warn('Auto public portal sync skipped:', err));
+    }, 550);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    firebaseUser,
+    authReady,
+    data,
+    actualRole,
+    schoolId,
+    corePublicHydratedSchool,
+    publicSyncSignature,
+  ]);
 
   // Auto-submit any pending online admission application saved from Public Portal before Google sign-in
   const pendingDraftHandledRef = useRef(false);

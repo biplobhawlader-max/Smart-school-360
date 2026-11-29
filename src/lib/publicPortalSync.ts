@@ -1,4 +1,12 @@
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  getDocFromServer,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import {
   db,
   DEFAULT_SCHOOL_EIIN,
@@ -66,6 +74,26 @@ export async function fetchPublicPortalSnapshot(
   }
 }
 
+export async function fetchPublicPortalSnapshotFromServer(
+  schoolId: string = DEFAULT_SCHOOL_ID
+): Promise<PublicPortalSnapshot | null> {
+  const safeId = schoolId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return null;
+  const ref = doc(db, 'public_portal', safeId);
+  try {
+    const serverSnap = await getDocFromServer(ref);
+    return serverSnap.exists() ? (serverSnap.data() as PublicPortalSnapshot) : null;
+  } catch {
+    try {
+      const cachedSnap = await getDoc(ref);
+      return cachedSnap.exists() ? (cachedSnap.data() as PublicPortalSnapshot) : null;
+    } catch (error) {
+      console.warn('Public portal snapshot server read skipped:', error);
+      return null;
+    }
+  }
+}
+
 export function subscribePublicPortalSnapshot(
   schoolId: string = DEFAULT_SCHOOL_ID,
   onUpdate: (snap: PublicPortalSnapshot | null) => void,
@@ -77,17 +105,51 @@ export function subscribePublicPortalSnapshot(
     onReady?.();
     return () => {};
   }
-  return onSnapshot(
-    doc(db, 'public_portal', safeId),
-    (snap) => {
-      onUpdate(snap.exists() ? (snap.data() as PublicPortalSnapshot) : null);
+
+  let cancelled = false;
+  let serverResolved = false;
+  const ref = doc(db, 'public_portal', safeId);
+
+  // Immediately pull fresh server data so secondary Chrome tabs never get stuck on stale/empty IndexedDB cache
+  void getDocFromServer(ref)
+    .then((serverSnap) => {
+      if (cancelled) return;
+      serverResolved = true;
+      onUpdate(serverSnap.exists() ? (serverSnap.data() as PublicPortalSnapshot) : null);
       onReady?.();
+    })
+    .catch(() => {
+      // Offline or transient network issue — onSnapshot cache/reconnect will still deliver
+      if (!cancelled) {
+        serverResolved = true;
+        onReady?.();
+      }
+    });
+
+  const unsub = onSnapshot(
+    ref,
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (cancelled) return;
+      // Avoid flashing empty/missing state from a cold local cache while server fetch is still in flight
+      if (snap.metadata.fromCache && !snap.exists() && !serverResolved) {
+        return;
+      }
+      onUpdate(snap.exists() ? (snap.data() as PublicPortalSnapshot) : null);
+      if (!snap.metadata.fromCache || snap.exists() || serverResolved) {
+        onReady?.();
+      }
     },
     (error) => {
       console.warn('Public portal live listener skipped:', error);
-      onReady?.();
+      if (!cancelled) onReady?.();
     }
   );
+
+  return () => {
+    cancelled = true;
+    unsub();
+  };
 }
 
 export async function lookupPublicVerification(
@@ -173,8 +235,16 @@ export async function syncPublicPortalAndVerifications(params: {
   data: SchoolDataState;
   schoolOverride?: School | null;
   skipVerifications?: boolean;
+  preserveNonZeroStats?: boolean;
 }): Promise<{ syncedVerifications: number }> {
-  const { schoolId, ownerUid, data, schoolOverride, skipVerifications } = params;
+  const {
+    schoolId,
+    ownerUid,
+    data,
+    schoolOverride,
+    skipVerifications,
+    preserveNonZeroStats = false,
+  } = params;
   const school = schoolOverride || data.school;
   if (!school) return { syncedVerifications: 0 };
 
@@ -251,6 +321,46 @@ export async function syncPublicPortalAndVerifications(params: {
   // Step 1: Write public_portal/{schoolId} FIRST so all devices reflect the school's name & details immediately
   const portalRef = doc(db, 'public_portal', schoolId);
   const existingPortal = await getDoc(portalRef);
+  const existingData = existingPortal.exists()
+    ? (existingPortal.data() as PublicPortalSnapshot)
+    : null;
+
+  const existingStudents = Number(existingData?.stats?.totalStudents ?? 0);
+  const existingTeachers = Number(existingData?.stats?.totalTeachers ?? 0);
+  const existingPassRate = Number(existingData?.stats?.passRatePercent ?? 0);
+  const existingActiveClasses = Number(existingData?.stats?.activeClasses ?? 0);
+
+  const safeTotalStudents =
+    preserveNonZeroStats && activeStudents.length === 0 && existingStudents > 0
+      ? existingStudents
+      : activeStudents.length;
+  const safeTotalTeachers =
+    preserveNonZeroStats && activeTeachers.length === 0 && existingTeachers > 0
+      ? existingTeachers
+      : activeTeachers.length;
+  const safePassRate =
+    data.marks.length > 0
+      ? passRatePercent
+      : existingPassRate > 0 && existingPassRate <= 100
+      ? existingPassRate
+      : passRatePercent;
+  const safeActiveClasses =
+    preserveNonZeroStats && activeStudents.length === 0 && existingActiveClasses > 0
+      ? existingActiveClasses
+      : activeClasses;
+
+  const safePublicNotices =
+    preserveNonZeroStats && publicNotices.length === 0 && (existingData?.publicNotices?.length ?? 0) > 0
+      ? existingData!.publicNotices!
+      : publicNotices;
+  const safePublicEvents =
+    preserveNonZeroStats && publicEvents.length === 0 && (existingData?.publicEvents?.length ?? 0) > 0
+      ? existingData!.publicEvents!
+      : publicEvents;
+  const safeSampleCodes =
+    preserveNonZeroStats && sampleCodes.length === 0 && (existingData?.sampleVerificationCodes?.length ?? 0) > 0
+      ? existingData!.sampleVerificationCodes!
+      : sampleCodes;
 
   const resolvedNameBn = resolveGlobalSchoolName(school.nameBn, DEFAULT_SCHOOL_NAME_BN).slice(0, 200);
   const resolvedNameEn = resolveGlobalSchoolName(school.nameEn, DEFAULT_SCHOOL_NAME_EN).slice(0, 200);
@@ -280,14 +390,14 @@ export async function syncPublicPortalAndVerifications(params: {
     admissionFeeDefault: 500,
     admissionClasses: ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'],
     stats: {
-      totalStudents: activeStudents.length,
-      totalTeachers: activeTeachers.length,
-      passRatePercent,
-      activeClasses,
+      totalStudents: safeTotalStudents,
+      totalTeachers: safeTotalTeachers,
+      passRatePercent: safePassRate,
+      activeClasses: safeActiveClasses,
     },
-    publicNotices,
-    publicEvents,
-    sampleVerificationCodes: sampleCodes,
+    publicNotices: safePublicNotices,
+    publicEvents: safePublicEvents,
+    sampleVerificationCodes: safeSampleCodes,
     linkedUserUids,
     updatedAt: serverTimestamp(),
   };
