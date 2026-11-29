@@ -10,6 +10,7 @@ import {
   Lock,
   Megaphone,
   Monitor,
+  Network,
   Plus,
   RefreshCw,
   Search,
@@ -22,6 +23,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { CampusSitemap } from '../components/CampusSitemap';
 import { CreateCampusInput, useSchool } from '../context/SchoolContext';
 import { BRAND_THEME_PRESETS } from '../lib/brandingTheme';
 import { DEFAULT_SCHOOL_ID } from '../lib/firebase';
@@ -47,7 +49,7 @@ interface MultiCampusModuleProps {
   onNavigate?: (mod: ModuleKey) => void;
 }
 
-type HubTab = 'directory' | 'transfer' | 'broadcast';
+type HubTab = 'directory' | 'sitemap' | 'transfer' | 'broadcast';
 
 const EMPTY_CAMPUS_FORM = {
   nameBn: '',
@@ -650,6 +652,12 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
               labelEn: 'Campus Directory & Compare',
             },
             {
+              id: 'sitemap' as HubTab,
+              icon: Network,
+              labelBn: 'ক্যাম্পাস সাইটম্যাপ',
+              labelEn: 'Campus Sitemap',
+            },
+            {
               id: 'transfer' as HubTab,
               icon: ArrowRightLeft,
               labelBn: 'আন্তঃক্যাম্পাস শিক্ষার্থী স্থানান্তর',
@@ -1073,6 +1081,24 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
             </div>
           )}
         </>
+      )}
+
+      {/* TAB 1B: VISUAL CAMPUS SITEMAP & HIERARCHY */}
+      {activeTab === 'sitemap' && (
+        <CampusSitemap
+          campuses={campuses}
+          campusMetrics={campusMetrics}
+          activeSchoolId={schoolId}
+          groupDisplayName={groupDisplayName}
+          language={language}
+          loading={campusesLoading}
+          canManageCampuses={canManageCampuses}
+          copiedKey={copiedKey}
+          onSwitchCampus={switchCampus}
+          onCopyUrl={(campusId, mode) => void handleCopyUrl(campusId, mode)}
+          onEditCampus={openEditModal}
+          onCreateCampus={openCreateModal}
+        />
       )}
 
       {/* TAB 2: INTER-CAMPUS STUDENT TRANSFER */}
