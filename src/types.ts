@@ -903,6 +903,15 @@ export interface PublicPortalStats {
   activeClasses: number;
 }
 
+export interface PublicCampusDirectoryItem {
+  schoolId: string;
+  nameBn: string;
+  nameEn: string;
+  campusCode?: string;
+  campusCity?: string;
+  isMainCampus?: boolean;
+}
+
 export interface PublicPortalSnapshot {
   schoolId: string;
   ownerUid: string;
@@ -928,6 +937,7 @@ export interface PublicPortalSnapshot {
   publicNotices?: PublicPortalNotice[];
   publicEvents?: PublicPortalEvent[];
   sampleVerificationCodes?: string[];
+  campusDirectory?: PublicCampusDirectoryItem[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }

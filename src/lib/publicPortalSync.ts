@@ -21,6 +21,7 @@ import {
   AdmissionApplication,
   FeeInvoice,
   IssuedCertificate,
+  PublicCampusDirectoryItem,
   PublicPortalEvent,
   PublicPortalNotice,
   PublicPortalSnapshot,
@@ -30,8 +31,81 @@ import {
 } from '../types';
 
 export const PENDING_PUBLIC_ADMISSION_KEY = 'ss360_pending_public_admission_v1';
+export const PENDING_LOGIN_CAMPUS_KEY = 'ss360_pending_login_campus_v1';
+
+const VALID_CAMPUS_ID_REGEX = /^[a-zA-Z0-9_-]{3,128}$/;
+
+export function savePendingLoginCampus(campusId: string): void {
+  const clean = campusId.trim();
+  if (!VALID_CAMPUS_ID_REGEX.test(clean)) return;
+  try {
+    sessionStorage.setItem(PENDING_LOGIN_CAMPUS_KEY, clean);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function peekPendingLoginCampus(): string {
+  try {
+    const raw = (sessionStorage.getItem(PENDING_LOGIN_CAMPUS_KEY) || '').trim();
+    return VALID_CAMPUS_ID_REGEX.test(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+export function consumePendingLoginCampus(): string {
+  const value = peekPendingLoginCampus();
+  try {
+    sessionStorage.removeItem(PENDING_LOGIN_CAMPUS_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return value;
+}
+
+export function buildPublicCampusDirectory(campuses: School[]): PublicCampusDirectoryItem[] {
+  const active = campuses
+    .filter((c) => c.id && c.campusStatus !== 'Archived')
+    .sort((a, b) => {
+      const aMain = a.id === DEFAULT_SCHOOL_ID || a.isMainCampus ? 0 : 1;
+      const bMain = b.id === DEFAULT_SCHOOL_ID || b.isMainCampus ? 0 : 1;
+      if (aMain !== bMain) return aMain - bMain;
+      return (a.nameEn || a.nameBn || a.id).localeCompare(b.nameEn || b.nameBn || b.id);
+    });
+
+  return active.slice(0, 30).map((c) => ({
+    schoolId: c.id.slice(0, 128),
+    nameBn: resolveGlobalSchoolName(c.nameBn, DEFAULT_SCHOOL_NAME_BN).slice(0, 160),
+    nameEn: resolveGlobalSchoolName(c.nameEn, DEFAULT_SCHOOL_NAME_EN).slice(0, 160),
+    campusCode: (c.campusCode || (c.id === DEFAULT_SCHOOL_ID ? 'MAIN' : 'BRANCH')).slice(0, 24),
+    campusCity: (c.campusCity || '').slice(0, 80),
+    isMainCampus: c.id === DEFAULT_SCHOOL_ID || Boolean(c.isMainCampus),
+  }));
+}
+
+export async function syncMainCampusPublicDirectory(
+  campuses: School[]
+): Promise<boolean> {
+  const directory = buildPublicCampusDirectory(campuses);
+  if (directory.length === 0) return false;
+  const mainPortalRef = doc(db, 'public_portal', DEFAULT_SCHOOL_ID);
+  try {
+    const snap = await getDoc(mainPortalRef);
+    if (!snap.exists()) return false;
+    await updateDoc(mainPortalRef, {
+      campusDirectory: directory,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    console.warn('Public campus directory sync skipped:', error);
+    return false;
+  }
+}
 
 export interface PendingPublicAdmissionDraft {
+  targetCampusId?: string;
   applicantNameBn: string;
   applicantNameEn: string;
   targetClass: string;
@@ -236,6 +310,7 @@ export async function syncPublicPortalAndVerifications(params: {
   schoolOverride?: School | null;
   skipVerifications?: boolean;
   preserveNonZeroStats?: boolean;
+  campusDirectory?: PublicCampusDirectoryItem[];
 }): Promise<{ syncedVerifications: number }> {
   const {
     schoolId,
@@ -244,6 +319,7 @@ export async function syncPublicPortalAndVerifications(params: {
     schoolOverride,
     skipVerifications,
     preserveNonZeroStats = false,
+    campusDirectory,
   } = params;
   const school = schoolOverride || data.school;
   if (!school) return { syncedVerifications: 0 };
@@ -398,6 +474,11 @@ export async function syncPublicPortalAndVerifications(params: {
     publicNotices: safePublicNotices,
     publicEvents: safePublicEvents,
     sampleVerificationCodes: safeSampleCodes,
+    ...(campusDirectory && campusDirectory.length > 0
+      ? { campusDirectory: campusDirectory.slice(0, 30) }
+      : existingData?.campusDirectory && existingData.campusDirectory.length > 0
+      ? { campusDirectory: existingData.campusDirectory.slice(0, 30) }
+      : {}),
     linkedUserUids,
     updatedAt: serverTimestamp(),
   };

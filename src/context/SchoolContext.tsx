@@ -41,8 +41,12 @@ import {
 } from '../lib/firebase';
 import { seedInitialSchoolData } from '../lib/seedData';
 import {
+  buildPublicCampusDirectory,
+  consumePendingLoginCampus,
+  fetchPublicPortalSnapshotFromServer,
   PENDING_PUBLIC_ADMISSION_KEY,
   PendingPublicAdmissionDraft,
+  syncMainCampusPublicDirectory,
   syncPublicPortalAndVerifications,
   upsertPublicVerificationDoc,
 } from '../lib/publicPortalSync';
@@ -453,30 +457,29 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const isUserBootstrap =
           user.emailVerified &&
           user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+        const existingProfile = snap.exists() ? (snap.data() as UserProfile) : null;
 
-        if (snap.exists()) {
-          const existingProfile = snap.data() as UserProfile;
-          setProfile(existingProfile);
-        } else {
-          const defaultRole: UserRole = isUserBootstrap ? 'super_admin' : 'parent';
-          const newProfile: UserProfile = {
-            uid: user.uid,
-            email: (user.email || 'user@smartschool360.edu.bd').slice(0, 200),
-            displayName: (user.displayName || 'Smart School User').slice(0, 120),
-            photoURL: (user.photoURL || '').slice(0, 500),
-            role: defaultRole,
-            schoolId: DEFAULT_SCHOOL_ID,
-            phone: '',
-            preferredLanguage: language,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          };
-          await setDoc(userRef, newProfile);
-          setProfile(newProfile);
-        }
-
-        // Auto-seed demo school on first bootstrap admin sign-in if school or starter records don't exist
         if (isUserBootstrap) {
+          if (existingProfile) {
+            setProfile(existingProfile);
+          } else {
+            const newProfile: UserProfile = {
+              uid: user.uid,
+              email: (user.email || 'user@smartschool360.edu.bd').slice(0, 200),
+              displayName: (user.displayName || 'Smart School User').slice(0, 120),
+              photoURL: (user.photoURL || '').slice(0, 500),
+              role: 'super_admin',
+              schoolId: DEFAULT_SCHOOL_ID,
+              phone: '',
+              preferredLanguage: language,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            await setDoc(userRef, newProfile);
+            setProfile(newProfile);
+          }
+
+          // Auto-seed demo school on first bootstrap admin sign-in if school or starter records don't exist
           const schoolRef = doc(db, 'schools', DEFAULT_SCHOOL_ID);
           const schoolSnap = await getDoc(schoolRef);
           const starterSnap = schoolSnap.exists()
@@ -493,36 +496,131 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setSeeding(false);
           }
         } else {
-          // Ensure non-bootstrap user has a valid member record and claim any pending email role invite
+          // Non-bootstrap user (Guardian, Student, Teacher, Branch Admin):
+          // 1. Discover requested campus (?campus= or Public Campus Selector) + all active campuses from public directory
+          const pendingLoginCampus = consumePendingLoginCampus();
+          let urlCampusParam = '';
           try {
-            const activeSchoolId = snap.exists()
-              ? ((snap.data() as UserProfile).schoolId || DEFAULT_SCHOOL_ID)
-              : DEFAULT_SCHOOL_ID;
-            const userEmailLower = (user.email || '').trim().toLowerCase();
+            const rawParam = new URLSearchParams(window.location.search).get('campus')?.trim() || '';
+            if (/^[a-zA-Z0-9_-]{3,128}$/.test(rawParam)) {
+              urlCampusParam = rawParam;
+            }
+          } catch {
+            // ignore URL read issues
+          }
+          const explicitCampusId = pendingLoginCampus || urlCampusParam;
 
-            let matchedInvite: RoleInvite | null = null;
-            if (userEmailLower) {
-              try {
+          const mainPortalDoc = await fetchPublicPortalSnapshotFromServer(DEFAULT_SCHOOL_ID);
+          const directoryEntries = mainPortalDoc?.campusDirectory || [];
+          const directoryIds = directoryEntries
+            .map((entry) => entry.schoolId)
+            .filter((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{3,128}$/.test(id));
+
+          const candidateCampusIds = Array.from(
+            new Set(
+              [
+                explicitCampusId,
+                existingProfile?.schoolId || '',
+                ...directoryIds,
+                DEFAULT_SCHOOL_ID,
+              ].filter((id) => id && /^[a-zA-Z0-9_-]{3,128}$/.test(id))
+            )
+          ).slice(0, 30);
+
+          const userEmailLower = (user.email || '').trim().toLowerCase();
+
+          // 2. Search for a pending email role invite across ALL candidate campuses (prioritizing explicit campus)
+          let matchedInvite: RoleInvite | null = null;
+          let matchedInviteCampusId = '';
+          if (userEmailLower) {
+            const inviteResults = await Promise.allSettled(
+              candidateCampusIds.map(async (cid) => {
                 const inviteSnap = await getDocs(
                   query(
-                    collection(db, 'schools', activeSchoolId, 'role_invites'),
+                    collection(db, 'schools', cid, 'role_invites'),
                     where('email', '==', userEmailLower)
                   )
                 );
                 const pendingDoc = inviteSnap.docs.find(
                   (d) => (d.data() as RoleInvite).status === 'pending'
                 );
-                if (pendingDoc) {
-                  matchedInvite = {
+                if (!pendingDoc) return null;
+                return {
+                  campusId: cid,
+                  invite: {
                     id: pendingDoc.id,
                     ...(pendingDoc.data() as Omit<RoleInvite, 'id'>),
-                  };
-                }
-              } catch (inviteErr) {
-                console.warn('Role invite lookup skipped:', inviteErr);
+                  } as RoleInvite,
+                };
+              })
+            );
+
+            for (const res of inviteResults) {
+              if (res.status === 'fulfilled' && res.value) {
+                matchedInvite = res.value.invite;
+                matchedInviteCampusId = res.value.campusId;
+                break;
               }
             }
+          }
 
+          // 3. Resolve authoritative target campus:
+          //    Priority: matched pending invite > explicit public campus selection > existing profile campus > Main Campus
+          const isExplicitValid =
+            Boolean(explicitCampusId) &&
+            (explicitCampusId === DEFAULT_SCHOOL_ID ||
+              directoryIds.length === 0 ||
+              directoryIds.includes(explicitCampusId));
+
+          const resolvedSchoolId =
+            matchedInviteCampusId ||
+            (isExplicitValid ? explicitCampusId : '') ||
+            existingProfile?.schoolId ||
+            DEFAULT_SCHOOL_ID;
+
+          // 4. Create or sync user profile with resolved campus
+          if (existingProfile) {
+            let syncedProfile = existingProfile;
+            if (resolvedSchoolId && existingProfile.schoolId !== resolvedSchoolId) {
+              try {
+                await updateDoc(userRef, {
+                  schoolId: resolvedSchoolId,
+                  updatedAt: serverTimestamp(),
+                });
+                syncedProfile = { ...existingProfile, schoolId: resolvedSchoolId };
+              } catch (profileSwitchErr) {
+                console.warn('User profile campus update skipped:', profileSwitchErr);
+              }
+            }
+            setProfile(syncedProfile);
+          } else {
+            const newProfile: UserProfile = {
+              uid: user.uid,
+              email: (user.email || 'user@smartschool360.edu.bd').slice(0, 200),
+              displayName: (user.displayName || 'Smart School User').slice(0, 120),
+              photoURL: (user.photoURL || '').slice(0, 500),
+              role: 'parent',
+              schoolId: resolvedSchoolId,
+              phone: '',
+              preferredLanguage: language,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
+            await setDoc(userRef, newProfile);
+            setProfile(newProfile);
+          }
+
+          // Bind active campus immediately so the workspace opens directly into this campus
+          setActiveCampusId(resolvedSchoolId);
+          try {
+            localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, resolvedSchoolId);
+          } catch {
+            // ignore storage errors
+          }
+
+          // 5. Ensure member record exists on the resolved campus and claim matched role invite
+          try {
+            const activeSchoolId = resolvedSchoolId;
             const memberRef = doc(db, 'schools', activeSchoolId, 'members', user.uid);
             const memberSnap = await getDoc(memberRef);
 
@@ -591,12 +689,16 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   claimedByUid: user.uid,
                   updatedAt: serverTimestamp(),
                 });
+                const campusLabel =
+                  directoryEntries.find((c) => c.schoolId === activeSchoolId)?.[
+                    language === 'bn' ? 'nameBn' : 'nameEn'
+                  ] || activeSchoolId;
                 pushToast({
                   title:
                     language === 'bn'
-                      ? 'আপনার নির্ধারিত রোল সক্রিয় হয়েছে'
-                      : 'Your invited role is now active',
-                  message: matchedInvite.role,
+                      ? 'আপনার নির্ধারিত ক্যাম্পাস ও রোল সক্রিয় হয়েছে'
+                      : 'Your invited campus & role are now active',
+                  message: `${campusLabel} · ${matchedInvite.role}`,
                   type: 'success',
                 });
               } catch (claimErr) {
@@ -1512,6 +1614,10 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           schoolOverride: effectiveSchool,
           skipVerifications: !isFirstFullSync,
           preserveNonZeroStats: data.fromCache,
+          campusDirectory:
+            schoolId === DEFAULT_SCHOOL_ID && campuses.length > 0
+              ? buildPublicCampusDirectory(campuses)
+              : undefined,
         });
         fullVerificationSyncedRef.current = schoolId;
         lastPublicSyncSignatureRef.current = signatureAtRun;
@@ -1529,7 +1635,36 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     schoolId,
     corePublicHydratedSchool,
     publicSyncSignature,
+    campuses,
   ]);
+
+  // Keep the Main Campus public directory list synchronized whenever branches are created/updated/archived
+  const lastDirectorySignatureRef = useRef<string>('');
+  const publicDirectorySignature = useMemo(() => {
+    if (!hasMainCampusControl || campuses.length === 0) return '';
+    return buildPublicCampusDirectory(campuses)
+      .map((c) => `${c.schoolId}:${c.nameBn}:${c.nameEn}:${c.campusCode || ''}:${c.campusCity || ''}`)
+      .join('|');
+  }, [hasMainCampusControl, campuses]);
+
+  useEffect(() => {
+    if (
+      !firebaseUser ||
+      !authReady ||
+      !hasMainCampusControl ||
+      !publicDirectorySignature ||
+      lastDirectorySignatureRef.current === publicDirectorySignature
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const sigAtRun = publicDirectorySignature;
+      void syncMainCampusPublicDirectory(campuses).then((ok) => {
+        if (ok) lastDirectorySignatureRef.current = sigAtRun;
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [firebaseUser, authReady, hasMainCampusControl, campuses, publicDirectorySignature]);
 
   // Auto-submit any pending online admission application saved from Public Portal before Google sign-in
   const pendingDraftHandledRef = useRef(false);
@@ -1543,9 +1678,19 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (!raw) return;
 
-    pendingDraftHandledRef.current = true;
     try {
       const draft = JSON.parse(raw) as PendingPublicAdmissionDraft;
+      // Ensure admission is filed into the exact branch campus where the parent filled the form
+      if (
+        draft.targetCampusId &&
+        /^[a-zA-Z0-9_-]{3,128}$/.test(draft.targetCampusId) &&
+        schoolId !== draft.targetCampusId
+      ) {
+        setActiveCampusId(draft.targetCampusId);
+        return;
+      }
+
+      pendingDraftHandledRef.current = true;
       sessionStorage.removeItem(PENDING_PUBLIC_ADMISSION_KEY);
       const year = data.school?.academicYear || '2026';
       const appNo = `ADM-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -1605,7 +1750,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // ignore
       }
     }
-  }, [firebaseUser, authReady, data.loading, data.school?.academicYear, createRecord, pushToast, language]);
+  }, [firebaseUser, authReady, data.loading, data.school?.academicYear, schoolId, createRecord, pushToast, language]);
 
   // Multi-Campus Operational Actions
   const switchCampus = useCallback(

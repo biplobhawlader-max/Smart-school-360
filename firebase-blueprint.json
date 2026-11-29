@@ -818,6 +818,7 @@
         "publicNotices": { "type": "array" },
         "publicEvents": { "type": "array", "description": "Curated non-PII upcoming academic calendar events with visual presets/banners for public portal and lobby TV mode." },
         "sampleVerificationCodes": { "type": "array" },
+        "campusDirectory": { "type": "array", "description": "Non-PII directory of active campuses (schoolId, nameBn, nameEn, campusCode, campusCity, isMainCampus) synced on the main campus public portal document for the public campus switcher." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

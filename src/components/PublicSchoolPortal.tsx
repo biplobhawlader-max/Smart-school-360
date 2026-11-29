@@ -44,12 +44,14 @@ import {
   normalizeVerificationCode,
   PENDING_PUBLIC_ADMISSION_KEY,
   PendingPublicAdmissionDraft,
+  savePendingLoginCampus,
   subscribePublicPortalSnapshot,
 } from '../lib/publicPortalSync';
 import { sortEventsForTv } from '../lib/academicCalendar';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
 import {
+  PublicCampusDirectoryItem,
   PublicPortalEvent,
   PublicPortalNotice,
   PublicPortalSnapshot,
@@ -183,20 +185,104 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   const [tvSlideIdx, setTvSlideIdx] = useState(0);
   const [tvPaused, setTvPaused] = useState(false);
 
-  // Honor ?campus=<id> query parameter so every branch campus has its own live public portal & TV kiosk link
-  const requestedCampusId = useMemo(() => {
+  // Honor ?campus=<id> query parameter initially AND allow public visitors to switch between active campuses freely
+  const [selectedCampusId, setSelectedCampusId] = useState<string>(() => {
     try {
       const raw = new URLSearchParams(window.location.search).get('campus')?.trim();
-      return raw && /^[a-zA-Z0-9_-]{3,80}$/.test(raw) ? raw : '';
+      return raw && /^[a-zA-Z0-9_-]{3,80}$/.test(raw) ? raw : DEFAULT_SCHOOL_ID;
     } catch {
-      return '';
+      return DEFAULT_SCHOOL_ID;
     }
-  }, []);
+  });
+  const [mainDirectorySnapshot, setMainDirectorySnapshot] = useState<PublicPortalSnapshot | null>(
+    null
+  );
 
   // Outside preview mode, never leak another Chrome tab's admin localStorage branch campus into the public homepage
   const activePortalSchoolId = isPreviewMode
     ? schoolId || DEFAULT_SCHOOL_ID
-    : requestedCampusId || DEFAULT_SCHOOL_ID;
+    : selectedCampusId || DEFAULT_SCHOOL_ID;
+
+  const handleSelectPublicCampus = (nextCampusId: string) => {
+    const cleanId = nextCampusId.trim();
+    if (!cleanId || !/^[a-zA-Z0-9_-]{3,128}$/.test(cleanId)) return;
+    setSelectedCampusId(cleanId);
+    savePendingLoginCampus(cleanId);
+    try {
+      const url = new URL(window.location.href);
+      if (cleanId === DEFAULT_SCHOOL_ID) {
+        url.searchParams.delete('campus');
+      } else {
+        url.searchParams.set('campus', cleanId);
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore history update restrictions
+    }
+  };
+
+  // Subscribe to Main Campus public directory when viewing a branch so visitors can always switch across all campuses
+  useEffect(() => {
+    if (activePortalSchoolId === DEFAULT_SCHOOL_ID) {
+      setMainDirectorySnapshot(null);
+      return;
+    }
+    let active = true;
+    const unsub = subscribePublicPortalSnapshot(DEFAULT_SCHOOL_ID, (snap) => {
+      if (active) setMainDirectorySnapshot(snap);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [activePortalSchoolId]);
+
+  const campusDirectoryOptions = useMemo<PublicCampusDirectoryItem[]>(() => {
+    const rawList =
+      (activePortalSchoolId === DEFAULT_SCHOOL_ID
+        ? publicSnapshot?.campusDirectory
+        : mainDirectorySnapshot?.campusDirectory) ||
+      publicSnapshot?.campusDirectory ||
+      [];
+
+    const byId = new Map<string, PublicCampusDirectoryItem>();
+    for (const item of rawList) {
+      if (item && typeof item.schoolId === 'string' && item.schoolId.trim()) {
+        byId.set(item.schoolId, item);
+      }
+    }
+
+    if (!byId.has(DEFAULT_SCHOOL_ID)) {
+      const mainRef =
+        activePortalSchoolId === DEFAULT_SCHOOL_ID ? publicSnapshot : mainDirectorySnapshot;
+      byId.set(DEFAULT_SCHOOL_ID, {
+        schoolId: DEFAULT_SCHOOL_ID,
+        nameBn: resolveGlobalSchoolName(mainRef?.nameBn, DEFAULT_SCHOOL_NAME_BN),
+        nameEn: resolveGlobalSchoolName(mainRef?.nameEn, DEFAULT_SCHOOL_NAME_EN),
+        campusCode: 'MAIN',
+        campusCity: '',
+        isMainCampus: true,
+      });
+    }
+
+    if (activePortalSchoolId && !byId.has(activePortalSchoolId) && publicSnapshot) {
+      byId.set(activePortalSchoolId, {
+        schoolId: activePortalSchoolId,
+        nameBn: resolveGlobalSchoolName(publicSnapshot.nameBn, DEFAULT_SCHOOL_NAME_BN),
+        nameEn: resolveGlobalSchoolName(publicSnapshot.nameEn, DEFAULT_SCHOOL_NAME_EN),
+        campusCode: 'BRANCH',
+        campusCity: '',
+        isMainCampus: false,
+      });
+    }
+
+    return Array.from(byId.values()).sort((a, b) => {
+      const aMain = a.schoolId === DEFAULT_SCHOOL_ID || a.isMainCampus ? 0 : 1;
+      const bMain = b.schoolId === DEFAULT_SCHOOL_ID || b.isMainCampus ? 0 : 1;
+      if (aMain !== bMain) return aMain - bMain;
+      return (a.nameEn || a.nameBn).localeCompare(b.nameEn || b.nameBn);
+    });
+  }, [activePortalSchoolId, publicSnapshot, mainDirectorySnapshot]);
 
   // Subscribe to live non-PII public_portal/{activePortalSchoolId} + refresh from server on tab focus
   useEffect(() => {
@@ -661,8 +747,9 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
       return;
     }
 
-    // Unauthenticated applicant: save draft safely in sessionStorage and trigger Google verification sign-in
+    // Unauthenticated applicant: save draft safely in sessionStorage (with target branch campus) and trigger Google verification sign-in
     const draft: PendingPublicAdmissionDraft = {
+      targetCampusId: activePortalSchoolId,
       applicantNameBn: nameBn,
       applicantNameEn: nameEn,
       targetClass: admForm.targetClass,
@@ -686,6 +773,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     } catch {
       // ignore storage error
     }
+    savePendingLoginCampus(activePortalSchoolId);
     await signIn();
   };
 
@@ -1208,7 +1296,41 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
       <main className="flex-1 w-full max-w-7xl mx-auto px-6 py-8 lg:py-12 space-y-14">
         {/* Compact Utility Bar (kept cleanly below the 3-zone header) */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!isPreviewMode && campusDirectoryOptions.length > 1 && (
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-orange-200/90 dark:border-orange-900/60 bg-orange-50/80 dark:bg-orange-950/30 px-2.5 py-1">
+                <Building2 className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                <label htmlFor="public-campus-switcher" className="sr-only">
+                  {language === 'bn' ? 'ক্যাম্পাস নির্বাচন করুন' : 'Select Campus'}
+                </label>
+                <select
+                  id="public-campus-switcher"
+                  value={activePortalSchoolId}
+                  onChange={(e) => handleSelectPublicCampus(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-slate-900 dark:text-white focus:outline-none cursor-pointer max-w-[200px] sm:max-w-[260px]"
+                >
+                  {campusDirectoryOptions.map((campus) => {
+                    const label = language === 'bn' ? campus.nameBn : campus.nameEn;
+                    const suffix =
+                      campus.schoolId === DEFAULT_SCHOOL_ID || campus.isMainCampus
+                        ? language === 'bn'
+                          ? 'মূল ক্যাম্পাস'
+                          : 'Main'
+                        : campus.campusCity || campus.campusCode || (language === 'bn' ? 'শাখা' : 'Branch');
+                    return (
+                      <option
+                        key={campus.schoolId}
+                        value={campus.schoolId}
+                        className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                      >
+                        {label} ({suffix})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
               {eiinLabel}
             </span>
@@ -1782,6 +1904,31 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                 )}
 
                 <form onSubmit={(e) => void handlePublicAdmissionSubmit(e)} className="mt-6 space-y-5">
+                  {!isPreviewMode && campusDirectoryOptions.length > 1 && (
+                    <div className="rounded-xl border border-orange-200/80 dark:border-orange-900/50 bg-orange-50/60 dark:bg-orange-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        <Building2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0" />
+                        <span>
+                          {language === 'bn'
+                            ? 'ভর্তির কাঙ্ক্ষিত ক্যাম্পাস:'
+                            : 'Applying to Campus:'}
+                        </span>
+                      </div>
+                      <select
+                        value={activePortalSchoolId}
+                        onChange={(e) => handleSelectPublicCampus(e.target.value)}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        {campusDirectoryOptions.map((campus) => (
+                          <option key={campus.schoolId} value={campus.schoolId}>
+                            {language === 'bn' ? campus.nameBn : campus.nameEn}
+                            {campus.campusCity ? ` — ${campus.campusCity}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <label className="block text-xs">
                       <span className="font-semibold text-slate-700 dark:text-slate-300">
@@ -2407,9 +2554,52 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
 
             <p className="mt-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               {language === 'bn'
-                ? 'অধ্যক্ষ, শিক্ষক, হিসাবরক্ষক, লাইব্রেরিয়ান, শিক্ষার্থী এবং অভিভাবক—সবার জন্য একক Google সাইন-ইন। আপনার নিবন্ধিত রোল অনুযায়ী ড্যাশবোর্ড চালু হবে।'
-                : 'Unified Google Sign-In for Principal, Teachers, Accountants, Librarians, Students, and Parents. Your assigned role workspace opens automatically.'}
+                ? 'অধ্যক্ষ, শিক্ষক, হিসাবরক্ষক, লাইব্রেরিয়ান, শিক্ষার্থী এবং অভিভাবক—সবার জন্য একক Google সাইন-ইন। আপনার নিবন্ধিত রোল ও ক্যাম্পাস অনুযায়ী ড্যাশবোর্ড চালু হবে।'
+                : 'Unified Google Sign-In for Principal, Teachers, Accountants, Librarians, Students, and Parents. Your assigned campus and role workspace opens automatically.'}
             </p>
+
+            {/* Campus Selector for Guardians, Students & Branch Staff */}
+            {!isPreviewMode && (
+              <div className="mt-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Building2 className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                  <span>
+                    {language === 'bn' ? 'ক্যাম্পাস নির্বাচন করুন' : 'Select Your Campus'}
+                  </span>
+                </div>
+                {campusDirectoryOptions.length > 1 ? (
+                  <select
+                    value={activePortalSchoolId}
+                    onChange={(e) => handleSelectPublicCampus(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {campusDirectoryOptions.map((campus) => {
+                      const label = language === 'bn' ? campus.nameBn : campus.nameEn;
+                      const tag =
+                        campus.schoolId === DEFAULT_SCHOOL_ID || campus.isMainCampus
+                          ? language === 'bn'
+                            ? 'মূল ক্যাম্পাস'
+                            : 'Main Campus'
+                          : campus.campusCity || campus.campusCode || (language === 'bn' ? 'শাখা' : 'Branch');
+                      return (
+                        <option key={campus.schoolId} value={campus.schoolId}>
+                          {label} ({tag})
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : (
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {schoolDisplayName}
+                  </p>
+                )}
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {language === 'bn'
+                    ? 'আপনার ইমেইলে কোনো নির্দিষ্ট শাখার ইনভাইট থাকলে সাইন-ইনের পর স্বয়ংক্রিয়ভাবে সেই শাখাতেই প্রবেশ করবেন।'
+                    : 'If your email has an invite from a specific branch, you will be routed there automatically after sign-in.'}
+                </p>
+              </div>
+            )}
 
             {authError && (
               <div
@@ -2423,7 +2613,10 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
             <button
               type="button"
               disabled={authLoading}
-              onClick={() => void signIn()}
+              onClick={() => {
+                savePendingLoginCampus(activePortalSchoolId);
+                void signIn();
+              }}
               className="mt-6 w-full inline-flex items-center justify-center gap-3 rounded-xl btn-3d-orange disabled:opacity-60 px-5 py-3 text-sm font-semibold text-white cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">

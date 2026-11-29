@@ -758,7 +758,7 @@ service cloud.firestore {
 
     function isValidPublicPortal(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'academicYear', 'admissionOpen', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'campusDirectory', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.nameBn, 1, 200)
         && isValidString(data.nameEn, 1, 200)
@@ -780,7 +780,8 @@ service cloud.firestore {
         && (!('stats' in data) || data.stats is map)
         && (!('publicNotices' in data) || isValidMapArray(data.publicNotices, 15))
         && (!('publicEvents' in data) || isValidMapArray(data.publicEvents, 20))
-        && (!('sampleVerificationCodes' in data) || isValidStringArray(data.sampleVerificationCodes, 10));
+        && (!('sampleVerificationCodes' in data) || isValidStringArray(data.sampleVerificationCodes, 10))
+        && (!('campusDirectory' in data) || isValidMapArray(data.campusDirectory, 30));
     }
 
     function isValidPublicVerification(data, codeId) {
@@ -827,7 +828,7 @@ service cloud.firestore {
         && isValidPublicPortal(incoming(), schoolId)
         && immutableTenantFields()
         && isSchoolAdmin(schoolId)
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'linkedUserUids', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'boardName', 'establishedYear', 'address', 'phone', 'email', 'academicYear', 'principalNameBn', 'principalNameEn', 'principalMessageBn', 'principalMessageEn', 'admissionOpen', 'admissionDeadline', 'admissionFeeDefault', 'admissionClasses', 'stats', 'publicNotices', 'publicEvents', 'sampleVerificationCodes', 'campusDirectory', 'linkedUserUids', 'updatedAt']);
       allow delete: if isValidId(schoolId) && isBootstrapAdmin();
     }
 
@@ -869,7 +870,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isBootstrapAdmin() ||
-          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'phone', 'preferredLanguage', 'updatedAt']))
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'phone', 'preferredLanguage', 'updatedAt'])) ||
+          (isOwner(userId) && schoolExists(incoming().schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['schoolId', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && isBootstrapAdmin();
     }
