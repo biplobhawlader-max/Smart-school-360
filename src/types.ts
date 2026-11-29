@@ -149,6 +149,7 @@ export interface School {
   campusStatus?: CampusStatus;
   parentGroupName?: string;
   isMainCampus?: boolean;
+  studentCapacity?: number;
   ownerUid: string;
   linkedUserUids: string[];
   gradingScale?: GradeRule[];

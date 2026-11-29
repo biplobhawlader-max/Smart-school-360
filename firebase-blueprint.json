@@ -41,6 +41,7 @@
         "campusStatus": { "type": "string", "enum": ["Active", "Launching", "Archived"] },
         "parentGroupName": { "type": "string", "maxLength": 160 },
         "isMainCampus": { "type": "boolean" },
+        "studentCapacity": { "type": "number", "description": "Total student seat capacity for enrollment utilization tracking on the campus sitemap." },
         "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "linkedUserUids": { "type": "array" },
         "gradingScale": { "type": "array" },

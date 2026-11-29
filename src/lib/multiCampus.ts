@@ -76,6 +76,35 @@ export function isMainCampusDoc(school: Pick<School, 'id' | 'schoolId' | 'isMain
   return Boolean(school.isMainCampus) || school.id === DEFAULT_SCHOOL_ID || school.schoolId === DEFAULT_SCHOOL_ID;
 }
 
+export function getDefaultCampusCapacity(
+  campusType: CampusType | undefined,
+  isMain: boolean
+): number {
+  if (isMain || campusType === 'Main Campus') return 1200;
+  switch (campusType) {
+    case 'Pre-Primary Wing':
+      return 300;
+    case 'Boys Campus':
+    case 'Girls Campus':
+      return 500;
+    case 'College Wing':
+    case 'English Version':
+    case 'Branch Campus':
+    default:
+      return 600;
+  }
+}
+
+export function resolveCampusCapacity(
+  school: Pick<School, 'id' | 'schoolId' | 'isMainCampus' | 'campusType' | 'studentCapacity'>
+): number {
+  const configured = Number(school.studentCapacity);
+  if (Number.isFinite(configured) && configured >= 10 && configured <= 50000) {
+    return Math.round(configured);
+  }
+  return getDefaultCampusCapacity(school.campusType, isMainCampusDoc(school));
+}
+
 export function sortCampuses(list: School[]): School[] {
   return [...list].sort((a, b) => {
     const aMain = isMainCampusDoc(a) ? 0 : 1;

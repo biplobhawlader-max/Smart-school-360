@@ -181,7 +181,7 @@ service cloud.firestore {
 
     function isValidSchool(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'nameBn', 'nameEn', 'eiin', 'academicYear', 'ownerUid', 'linkedUserUids', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'ownerUid', 'linkedUserUids', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'studentCapacity', 'ownerUid', 'linkedUserUids', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.nameBn, 1, 200)
         && isValidString(data.nameEn, 1, 200)
@@ -197,6 +197,7 @@ service cloud.firestore {
         && (!('campusStatus' in data) || data.campusStatus in ['Active', 'Launching', 'Archived'])
         && (!('parentGroupName' in data) || isValidString(data.parentGroupName, 0, 160))
         && (!('isMainCampus' in data) || data.isMainCampus is bool)
+        && (!('studentCapacity' in data) || (data.studentCapacity is number && data.studentCapacity >= 10 && data.studentCapacity <= 50000))
         && (!('gradingScale' in data) || isValidMapArray(data.gradingScale, 15))
         && (!('examResultConfig' in data) || data.examResultConfig is map)
         && (!('integrations' in data) || data.integrations is map)
@@ -893,10 +894,10 @@ service cloud.firestore {
           (
             isMainCampusAdmin()
             && (schoolId != 'school_dhaka_academy_01' || !('isMainCampus' in incoming()) || incoming().isMainCampus == true)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'campusCode', 'campusType', 'campusCity', 'campusHeadName', 'campusStatus', 'parentGroupName', 'isMainCampus', 'studentCapacity', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
           ) || (
             isSchoolAdmin(schoolId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'eiin', 'address', 'phone', 'email', 'academicYear', 'studentCapacity', 'gradingScale', 'examResultConfig', 'integrations', 'branding', 'linkedUserUids', 'updatedAt'])
           )
         );
       allow delete: if isValidId(schoolId)

@@ -23,6 +23,7 @@ import {
   getCampusStatusLabel,
   getCampusTypeLabel,
   isMainCampusDoc,
+  resolveCampusCapacity,
 } from '../lib/multiCampus';
 import { formatBDT } from '../lib/utils';
 import { CampusMetricsSummary, Language, School } from '../types';
@@ -137,7 +138,9 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
     let students = 0;
     let staff = 0;
     let feeCollected = 0;
+    let totalCapacity = 0;
     for (const c of activeCampuses) {
+      totalCapacity += resolveCampusCapacity(c);
       const m = campusMetrics[c.id];
       if (m) {
         students += m.activeStudents;
@@ -145,8 +148,39 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
         feeCollected += m.feeCollected;
       }
     }
-    return { students, staff, feeCollected };
+    return { students, staff, feeCollected, totalCapacity };
   }, [activeCampuses, campusMetrics]);
+
+  const getCapacityStats = (enrolled: number, capacity: number) => {
+    const safeCapacity = Math.max(1, capacity);
+    const rawPercent = Math.round((enrolled / safeCapacity) * 100);
+    const barWidth = Math.min(100, Math.max(0, rawPercent));
+    const tone: 'nominal' | 'warning' | 'critical' =
+      rawPercent >= 95 ? 'critical' : rawPercent >= 80 ? 'warning' : 'nominal';
+    const barClass =
+      tone === 'critical'
+        ? 'bg-rose-600 dark:bg-rose-500'
+        : tone === 'warning'
+        ? 'bg-amber-500 dark:bg-amber-400'
+        : 'bg-orange-500 dark:bg-orange-400';
+    const textClass =
+      tone === 'critical'
+        ? 'text-rose-700 dark:text-rose-400'
+        : tone === 'warning'
+        ? 'text-amber-700 dark:text-amber-400'
+        : 'text-slate-700 dark:text-slate-300';
+    const stateLabel =
+      rawPercent >= 100
+        ? language === 'bn'
+          ? 'পূর্ণ'
+          : 'Full'
+        : rawPercent >= 85
+        ? language === 'bn'
+          ? 'প্রায় পূর্ণ'
+          : 'Near Full'
+        : '';
+    return { rawPercent, barWidth, barClass, textClass, stateLabel };
+  };
 
   const toggleNodeRoutes = (campusId: string) => {
     setExpandedRoutes((prev) => ({
@@ -267,6 +301,9 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
     const displayName = getDisplayName(campus);
     const code = campus.campusCode || (isMain ? 'MAIN' : 'BR');
     const routesOpen = expandedRoutes[campus.id] ?? allExpanded;
+    const enrolled = m ? m.activeStudents : 0;
+    const capacity = resolveCampusCapacity(campus);
+    const cap = getCapacityStats(enrolled, capacity);
 
     return (
       <div
@@ -338,8 +375,39 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
           )}
         </div>
 
+        {/* Enrollment vs Capacity Visual Progress Bar */}
+        <div className="mt-3.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-500 dark:text-slate-400">
+              {language === 'bn' ? 'শিক্ষার্থী ধারণক্ষমতা' : 'Enrollment Capacity'}
+            </span>
+            <span className={`font-mono font-semibold tabular-nums ${cap.textClass}`}>
+              {m ? enrolled.toLocaleString() : '—'} / {capacity.toLocaleString()}
+              {m ? ` · ${cap.rawPercent}%` : ''}
+              {m && cap.stateLabel ? ` (${cap.stateLabel})` : ''}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={
+              language === 'bn'
+                ? `${displayName} শিক্ষার্থী ভর্তি অগ্রগতি`
+                : `${displayName} student enrollment capacity`
+            }
+            aria-valuenow={m ? enrolled : 0}
+            aria-valuemin={0}
+            aria-valuemax={capacity}
+            className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${cap.barClass}`}
+              style={{ width: m ? `${cap.barWidth}%` : '0%' }}
+            />
+          </div>
+        </div>
+
         {/* Clean Tabular Metric Row (Whitespace & Hairline Dividers, No Nested Cards) */}
-        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-3 gap-3">
+        <div className="mt-3.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-3 gap-3">
           <div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
               {language === 'bn' ? 'শিক্ষার্থী' : 'Students'}
@@ -596,7 +664,7 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
         /* VISUAL HIERARCHY TREE VIEW */
         <div className="space-y-0">
           {/* LEVEL 1: Institutional Group Root Node */}
-          <div className="max-w-2xl mx-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 dark:bg-slate-900 text-white px-5 py-4">
+          <div className="max-w-2xl mx-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 dark:bg-slate-900 text-white px-5 py-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[11px] font-medium text-orange-400">
@@ -631,6 +699,44 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
                 </div>
               </div>
             </div>
+
+            {(() => {
+              const groupCap = getCapacityStats(
+                activeTotals.students,
+                activeTotals.totalCapacity
+              );
+              return (
+                <div className="pt-2.5 border-t border-white/10 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-400">
+                      {language === 'bn' ? 'গ্রুপ মোট ধারণক্ষমতা' : 'Total Group Enrollment Capacity'}
+                    </span>
+                    <span className="font-mono font-semibold text-slate-200 tabular-nums">
+                      {activeTotals.students.toLocaleString()} /{' '}
+                      {activeTotals.totalCapacity.toLocaleString()} · {groupCap.rawPercent}%
+                      {groupCap.stateLabel ? ` (${groupCap.stateLabel})` : ''}
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={
+                      language === 'bn'
+                        ? 'গ্রুপ মোট শিক্ষার্থী ধারণক্ষমতা'
+                        : 'Total group student enrollment capacity'
+                    }
+                    aria-valuenow={activeTotals.students}
+                    aria-valuemin={0}
+                    aria-valuemax={Math.max(1, activeTotals.totalCapacity)}
+                    className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden"
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${groupCap.barClass}`}
+                      style={{ width: `${groupCap.barWidth}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Hairline Vertical Trunk Connector: Level 1 -> Level 2 */}
@@ -750,10 +856,10 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
                   <th className="py-3 px-4">
                     {language === 'bn' ? 'পাবলিক রুট' : 'Public Endpoint'}
                   </th>
-                  <th className="py-3 px-4 text-right">
+                  <th className="py-3 px-4">
                     <span className="inline-flex items-center gap-1">
                       <Users className="w-3 h-3" />
-                      {language === 'bn' ? 'শিক্ষার্থী' : 'Students'}
+                      {language === 'bn' ? 'ভর্তি / ধারণক্ষমতা' : 'Enrollment / Capacity'}
                     </span>
                   </th>
                   <th className="py-3 px-4 text-right">
@@ -772,30 +878,63 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {/* Root Group Summary Row */}
-                <tr className="bg-slate-50/70 dark:bg-slate-950/40">
-                  <td className="py-3 px-4" colSpan={3}>
-                    <div className="font-display font-bold text-slate-950 dark:text-white">
-                      {groupDisplayName}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {language === 'bn'
-                        ? `মূল প্রাতিষ্ঠানিক গ্রুপ · ${activeCampuses.length}টি সক্রিয় ক্যাম্পাস`
-                        : `Root Institutional Group · ${activeCampuses.length} active campuses`}
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                    {activeTotals.students.toLocaleString()}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
-                    {activeTotals.staff.toLocaleString()}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {formatBDT(activeTotals.feeCollected)}
-                  </td>
-                  <td className="py-3 px-4 text-right text-[11px] text-slate-400">
-                    {language === 'bn' ? 'গ্রুপ রুট' : 'Group Root'}
-                  </td>
-                </tr>
+                {(() => {
+                  const groupCap = getCapacityStats(
+                    activeTotals.students,
+                    activeTotals.totalCapacity
+                  );
+                  return (
+                    <tr className="bg-slate-50/70 dark:bg-slate-950/40">
+                      <td className="py-3 px-4" colSpan={3}>
+                        <div className="font-display font-bold text-slate-950 dark:text-white">
+                          {groupDisplayName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {language === 'bn'
+                            ? `মূল প্রাতিষ্ঠানিক গ্রুপ · ${activeCampuses.length}টি সক্রিয় ক্যাম্পাস`
+                            : `Root Institutional Group · ${activeCampuses.length} active campuses`}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 min-w-[165px]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {activeTotals.students.toLocaleString()} /{' '}
+                            {activeTotals.totalCapacity.toLocaleString()}
+                          </span>
+                          <span className={`font-semibold ${groupCap.textClass}`}>
+                            {groupCap.rawPercent}%
+                          </span>
+                        </div>
+                        <div
+                          role="progressbar"
+                          aria-label={
+                            language === 'bn'
+                              ? 'গ্রুপ মোট শিক্ষার্থী ধারণক্ষমতা'
+                              : 'Group student enrollment capacity'
+                          }
+                          aria-valuenow={activeTotals.students}
+                          aria-valuemin={0}
+                          aria-valuemax={Math.max(1, activeTotals.totalCapacity)}
+                          className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${groupCap.barClass}`}
+                            style={{ width: `${groupCap.barWidth}%` }}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white tabular-nums">
+                        {activeTotals.staff.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {formatBDT(activeTotals.feeCollected)}
+                      </td>
+                      <td className="py-3 px-4 text-right text-[11px] text-slate-400">
+                        {language === 'bn' ? 'গ্রুপ রুট' : 'Group Root'}
+                      </td>
+                    </tr>
+                  );
+                })()}
 
                 {/* Campus Hierarchy Rows */}
                 {filteredActive.map((campus) => {
@@ -803,6 +942,9 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
                   const isCurrent = campus.id === activeSchoolId;
                   const m = campusMetrics[campus.id];
                   const code = campus.campusCode || (isMain ? 'MAIN' : 'BR');
+                  const enrolled = m ? m.activeStudents : 0;
+                  const capacity = resolveCampusCapacity(campus);
+                  const cap = getCapacityStats(enrolled, capacity);
 
                   return (
                     <tr
@@ -845,8 +987,32 @@ export const CampusSitemap: React.FC<CampusSitemapProps> = ({
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                         {getRouteSlug(campus.id)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white tabular-nums">
-                        {m ? m.activeStudents.toLocaleString() : '—'}
+                      <td className="py-3 px-4 min-w-[165px]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {m ? enrolled.toLocaleString() : '—'} / {capacity.toLocaleString()}
+                          </span>
+                          <span className={`font-semibold ${cap.textClass}`}>
+                            {m ? `${cap.rawPercent}%` : '—'}
+                          </span>
+                        </div>
+                        <div
+                          role="progressbar"
+                          aria-label={
+                            language === 'bn'
+                              ? `${getDisplayName(campus)} শিক্ষার্থী ধারণক্ষমতা`
+                              : `${getDisplayName(campus)} student enrollment capacity`
+                          }
+                          aria-valuenow={m ? enrolled : 0}
+                          aria-valuemin={0}
+                          aria-valuemax={capacity}
+                          className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${cap.barClass}`}
+                            style={{ width: m ? `${cap.barWidth}%` : '0%' }}
+                          />
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-slate-700 dark:text-slate-200 tabular-nums">
                         {m ? m.activeStaff.toLocaleString() : '—'}

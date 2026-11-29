@@ -33,7 +33,9 @@ import {
   getCampusPublicUrl,
   getCampusStatusLabel,
   getCampusTypeLabel,
+  getDefaultCampusCapacity,
   isMainCampusDoc,
+  resolveCampusCapacity,
 } from '../lib/multiCampus';
 import { CLASS_BN, CLASSES_LIST, formatBDT } from '../lib/utils';
 import {
@@ -63,6 +65,7 @@ const EMPTY_CAMPUS_FORM = {
   email: '',
   eiin: '',
   academicYear: '2026',
+  studentCapacity: '600',
   parentGroupName: "Dreamer's Education Group",
   campusStatus: 'Active' as CampusStatus,
   themePreset: 'sunset_orange' as BrandThemePreset,
@@ -319,6 +322,7 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
       email: campus.email || '',
       eiin: campus.eiin || '',
       academicYear: campus.academicYear || '2026',
+      studentCapacity: String(resolveCampusCapacity(campus)),
       parentGroupName: campus.parentGroupName || groupDisplayName,
       campusStatus: campus.campusStatus || 'Active',
       themePreset: campus.branding?.themePreset || 'sunset_orange',
@@ -341,6 +345,14 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
       return;
     }
 
+    const parsedCapacity = Number(campusForm.studentCapacity);
+    const safeCapacity =
+      Number.isFinite(parsedCapacity) && parsedCapacity >= 10
+        ? Math.min(50000, Math.round(parsedCapacity))
+        : editingCampus
+          ? resolveCampusCapacity(editingCampus)
+          : getDefaultCampusCapacity(campusForm.campusType, false);
+
     setSavingCampus(true);
     try {
       if (editingCampus) {
@@ -356,6 +368,7 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
           email: campusForm.email.trim(),
           eiin: campusForm.eiin.trim(),
           academicYear: campusForm.academicYear.trim() || '2026',
+          studentCapacity: safeCapacity,
           parentGroupName: campusForm.parentGroupName.trim(),
           campusStatus: campusForm.campusStatus,
         });
@@ -372,6 +385,7 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
           email: campusForm.email.trim(),
           eiin: campusForm.eiin.trim(),
           academicYear: campusForm.academicYear.trim() || '2026',
+          studentCapacity: safeCapacity,
           parentGroupName: campusForm.parentGroupName.trim() || groupDisplayName,
           themePreset: campusForm.themePreset,
           seedStarterData: campusForm.seedStarterData,
@@ -1676,6 +1690,24 @@ export const MultiCampusModule: React.FC<MultiCampusModuleProps> = ({ onNavigate
                       setCampusForm((f) => ({ ...f, parentGroupName: e.target.value }))
                     }
                     className="w-full rounded-xl glass-control px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    {language === 'bn' ? 'সর্বোচ্চ শিক্ষার্থী আসন (Capacity)' : 'Student Seat Capacity'}
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={50000}
+                    step={10}
+                    value={campusForm.studentCapacity}
+                    onChange={(e) =>
+                      setCampusForm((f) => ({ ...f, studentCapacity: e.target.value }))
+                    }
+                    placeholder="600"
+                    className="w-full rounded-xl glass-control px-3 py-2 text-xs font-mono tabular-nums text-slate-900 dark:text-white"
                   />
                 </div>
 

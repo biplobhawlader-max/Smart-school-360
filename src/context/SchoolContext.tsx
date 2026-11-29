@@ -56,6 +56,7 @@ import {
   executeGroupNoticeBroadcast,
   executeInterCampusStudentTransfer,
   fetchCampusMetrics,
+  getDefaultCampusCapacity,
   isMainCampusDoc,
   sortCampuses,
 } from '../lib/multiCampus';
@@ -115,6 +116,7 @@ export interface CreateCampusInput {
   email?: string;
   eiin?: string;
   academicYear?: string;
+  studentCapacity?: number;
   parentGroupName?: string;
   themePreset?: BrandThemePreset;
   seedStarterData?: boolean;
@@ -1813,6 +1815,13 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ])
       ).slice(0, 50);
 
+      const resolvedCampusType: CampusType = payload.campusType || 'Branch Campus';
+      const rawCapacity =
+        typeof payload.studentCapacity === 'number' && Number.isFinite(payload.studentCapacity)
+          ? Math.round(payload.studentCapacity)
+          : getDefaultCampusCapacity(resolvedCampusType, false);
+      const studentCapacity = Math.min(50000, Math.max(10, rawCapacity));
+
       const schoolDocPayload: Record<string, unknown> = {
         schoolId: newCampusId,
         nameBn,
@@ -1822,8 +1831,9 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         phone: (payload.phone || '').trim().slice(0, 40),
         email: (payload.email || DEFAULT_SCHOOL_EMAIL).trim().slice(0, 150),
         academicYear,
+        studentCapacity,
         campusCode: code,
-        campusType: payload.campusType || 'Branch Campus',
+        campusType: resolvedCampusType,
         campusCity: (payload.campusCity || '').trim().slice(0, 80),
         campusHeadName: (payload.campusHeadName || '').trim().slice(0, 120),
         campusStatus: 'Active' as CampusStatus,
@@ -1943,6 +1953,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         'phone',
         'email',
         'academicYear',
+        'studentCapacity',
         'campusCode',
         'campusType',
         'campusCity',
@@ -1954,7 +1965,14 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const safePatch: Record<string, unknown> = { updatedAt: serverTimestamp() };
       for (const k of allowedKeys) {
         if (k in updates && updates[k] !== undefined) {
-          safePatch[k] = updates[k];
+          if (k === 'studentCapacity') {
+            const parsedCap = Number(updates.studentCapacity);
+            if (Number.isFinite(parsedCap)) {
+              safePatch[k] = Math.min(50000, Math.max(10, Math.round(parsedCap)));
+            }
+          } else {
+            safePatch[k] = updates[k];
+          }
         }
       }
       await updateDoc(doc(db, 'schools', targetCampusId), safePatch);
