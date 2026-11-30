@@ -34,6 +34,9 @@ import {
   Library,
   Database,
   Globe,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { CampusSwitcher } from './components/CampusSwitcher';
 import { CommandPalette } from './components/CommandPalette';
@@ -43,6 +46,7 @@ import { PublicSchoolPortal } from './components/PublicSchoolPortal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { NAV_LABELS, t } from './i18n';
+import { formatDisplayLoginId } from './lib/authCredentials';
 import { applyBrandTheme } from './lib/brandingTheme';
 import { DEFAULT_SCHOOL_ID } from './lib/firebase';
 import { formatBDDate, ROLE_LABELS, ROLE_PERMISSIONS } from './lib/utils';
@@ -162,8 +166,10 @@ const WorkspaceShell: React.FC = () => {
     toggleDarkMode,
     data,
     toasts,
+    pushToast,
     dismissToast,
     signOut,
+    changeOwnPassword,
     seedDemoSchool,
     seeding,
     pushPermission,
@@ -206,6 +212,72 @@ const WorkspaceShell: React.FC = () => {
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
   const [showPublicPortalPreview, setShowPublicPortalPreview] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [showPwdFields, setShowPwdFields] = useState(false);
+  const [savingPwd, setSavingPwd] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
+
+  const isPasswordUser = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'password')
+  );
+
+  const handleOpenPasswordModal = () => {
+    setCurrentPwd('');
+    setNewPwd('');
+    setConfirmPwd('');
+    setPwdError(null);
+    setShowPwdFields(false);
+    setPasswordModalOpen(true);
+  };
+
+  const handleHeaderPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (newPwd.length < 8) {
+      setPwdError(
+        language === 'bn'
+          ? 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
+          : 'New password must be at least 8 characters.'
+      );
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      setPwdError(
+        language === 'bn'
+          ? 'নতুন পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড মেলেনি।'
+          : 'New password and confirmation do not match.'
+      );
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      await changeOwnPassword(currentPwd, newPwd);
+      setPasswordModalOpen(false);
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmPwd('');
+      pushToast({
+        title:
+          language === 'bn'
+            ? 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে'
+            : 'Password updated successfully',
+        type: 'success',
+      });
+    } catch (err) {
+      setPwdError(
+        err instanceof Error
+          ? err.message
+          : language === 'bn'
+          ? 'পাসওয়ার্ড পরিবর্তন করা যায়নি।'
+          : 'Failed to update password.'
+      );
+    } finally {
+      setSavingPwd(false);
+    }
+  };
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
     try {
       const saved = localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
@@ -916,7 +988,7 @@ const WorkspaceShell: React.FC = () => {
               )}
             </button>
 
-            {/* Profile & Sign Out */}
+            {/* Profile, Password Change & Sign Out */}
             <div className="flex items-center gap-2 pl-2 border-l border-white/60 dark:border-white/10">
               {firebaseUser.photoURL ? (
                 <img
@@ -929,6 +1001,16 @@ const WorkspaceShell: React.FC = () => {
                 <div className="w-8 h-8 rounded-full icon-3d-orange text-xs font-bold flex items-center justify-center">
                   {(profile?.displayName || firebaseUser.email || 'U').slice(0, 1).toUpperCase()}
                 </div>
+              )}
+              {isPasswordUser && (
+                <button
+                  type="button"
+                  onClick={handleOpenPasswordModal}
+                  title={language === 'bn' ? 'পাসওয়ার্ড পরিবর্তন করুন' : 'Change Password'}
+                  className="p-2 rounded-xl glass-control text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4" />
+                </button>
               )}
               <button
                 type="button"
@@ -1083,6 +1165,127 @@ const WorkspaceShell: React.FC = () => {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Self-Service Password Change Modal (available for every password user role) */}
+      {passwordModalOpen && isPasswordUser && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/55 backdrop-blur-sm"
+            onClick={() => !savingPwd && setPasswordModalOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl glass-elevated border border-white/70 dark:border-white/15 p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    {language === 'bn' ? 'পাসওয়ার্ড পরিবর্তন করুন' : 'Change My Password'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {formatDisplayLoginId(profile?.email || firebaseUser.email || '', profile?.username)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                disabled={savingPwd}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleHeaderPasswordChange} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {language === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPwdFields ? 'text' : 'password'}
+                    required
+                    value={currentPwd}
+                    onChange={(e) => setCurrentPwd(e.target.value)}
+                    autoComplete="current-password"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/80 px-3.5 py-2.5 pr-10 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwdFields((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showPwdFields ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {language === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর)' : 'New Password (min 8 chars)'}
+                </label>
+                <input
+                  type={showPwdFields ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={newPwd}
+                  onChange={(e) => setNewPwd(e.target.value)}
+                  autoComplete="new-password"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  {language === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm New Password'}
+                </label>
+                <input
+                  type={showPwdFields ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  value={confirmPwd}
+                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  autoComplete="new-password"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-900/80 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-orange-500/60"
+                />
+              </div>
+
+              {pwdError && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  {pwdError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  disabled={savingPwd}
+                  className="rounded-xl glass-control px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                >
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPwd}
+                  className="rounded-xl btn-3d-orange px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {savingPwd
+                    ? language === 'bn'
+                      ? 'আপডেট হচ্ছে...'
+                      : 'Updating...'
+                    : language === 'bn'
+                    ? 'পাসওয়ার্ড আপডেট করুন'
+                    : 'Update Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

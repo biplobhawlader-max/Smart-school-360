@@ -7,7 +7,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   GraduationCap,
+  KeyRound,
   Mail,
   MapPin,
   Menu,
@@ -116,6 +119,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
     data,
     schoolId,
     signIn,
+    signInWithCredentials,
     authLoading,
     authError,
     clearAuthError,
@@ -135,6 +139,9 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
   const [tvMode, setTvMode] = useState<boolean>(autoLaunchTv);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [principalImgFailed, setPrincipalImgFailed] = useState(false);
 
   // Live Public Snapshot from Firestore (falls back cleanly to live authenticated data in preview mode or defaults)
@@ -2554,13 +2561,13 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
 
             <p className="mt-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               {language === 'bn'
-                ? 'অধ্যক্ষ, শিক্ষক, হিসাবরক্ষক, লাইব্রেরিয়ান, শিক্ষার্থী এবং অভিভাবক—সবার জন্য একক Google সাইন-ইন। আপনার নিবন্ধিত রোল ও ক্যাম্পাস অনুযায়ী ড্যাশবোর্ড চালু হবে।'
-                : 'Unified Google Sign-In for Principal, Teachers, Accountants, Librarians, Students, and Parents. Your assigned campus and role workspace opens automatically.'}
+                ? 'প্রতিষ্ঠানের দেওয়া ইউজারনেম/ইমেইল ও পাসওয়ার্ড দিয়ে অথবা Google অ্যাকাউন্ট দিয়ে লগইন করুন। আপনার নির্ধারিত ক্যাম্পাস ও রোল ড্যাশবোর্ড স্বয়ংক্রিয়ভাবে চালু হবে।'
+                : 'Sign in with your school-issued Username/Email & Password or continue with Google. Your assigned campus and role dashboard opens automatically.'}
             </p>
 
             {/* Campus Selector for Guardians, Students & Branch Staff */}
             {!isPreviewMode && (
-              <div className="mt-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3.5 space-y-2">
+              <div className="mt-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                   <Building2 className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
                   <span>
@@ -2593,11 +2600,6 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                     {schoolDisplayName}
                   </p>
                 )}
-                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  {language === 'bn'
-                    ? 'আপনার ইমেইলে কোনো নির্দিষ্ট শাখার ইনভাইট থাকলে সাইন-ইনের পর স্বয়ংক্রিয়ভাবে সেই শাখাতেই প্রবেশ করবেন।'
-                    : 'If your email has an invite from a specific branch, you will be routed there automatically after sign-in.'}
-                </p>
               </div>
             )}
 
@@ -2610,6 +2612,83 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
               </div>
             )}
 
+            {/* Institution Username / Email + Password Form */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                savePendingLoginCampus(activePortalSchoolId);
+                const ok = await signInWithCredentials(loginIdentifier, loginPassword);
+                if (ok) {
+                  setLoginPassword('');
+                  setLoginModalOpen(false);
+                }
+              }}
+              className="mt-4 space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  {language === 'bn' ? 'ইউজারনেম অথবা ইমেইল' : 'Username or Email'}
+                </label>
+                <input
+                  required
+                  type="text"
+                  autoComplete="username"
+                  value={loginIdentifier}
+                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  placeholder={language === 'bn' ? 'যেমন: rahim.teacher বা st2026001' : 'e.g. rahim.teacher or st2026001'}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  {language === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    required
+                    type={showLoginPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3.5 pr-10 py-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword((s) => !s)}
+                    aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl btn-3d-orange disabled:opacity-60 px-5 py-2.5 text-sm font-semibold text-white cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>
+                  {authLoading
+                    ? language === 'bn'
+                      ? 'লগইন হচ্ছে...'
+                      : 'Signing in...'
+                    : language === 'bn'
+                    ? 'ইউজারনেম ও পাসওয়ার্ড দিয়ে লগইন'
+                    : 'Sign In with Username & Password'}
+                </span>
+              </button>
+            </form>
+
+            <div className="my-4 flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span>{language === 'bn' ? 'অথবা' : 'Or'}</span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+
             <button
               type="button"
               disabled={authLoading}
@@ -2617,7 +2696,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                 savePendingLoginCampus(activePortalSchoolId);
                 void signIn();
               }}
-              className="mt-6 w-full inline-flex items-center justify-center gap-3 rounded-xl btn-3d-orange disabled:opacity-60 px-5 py-3 text-sm font-semibold text-white cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 px-5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -2638,11 +2717,7 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
                 />
               </svg>
               <span>
-                {authLoading
-                  ? language === 'bn'
-                    ? 'সাইন ইন হচ্ছে...'
-                    : 'Signing in...'
-                  : language === 'bn'
+                {language === 'bn'
                   ? 'Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন'
                   : 'Continue with Google'}
               </span>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Database, Download, Shield } from 'lucide-react';
+import { Cloud, Database, Download, KeyRound, Shield } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { ROLE_LABELS, ROLE_PERMISSIONS } from '../lib/utils';
 import { UserRole } from '../types';
@@ -24,7 +24,14 @@ export const SettingsModule: React.FC = () => {
     firebaseUser,
     effectiveRole,
     isSuperAdmin,
+    changeOwnPassword,
   } = useSchool();
+
+  const isPasswordUser = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'password')
+  );
+  const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
+  const [changingPw, setChangingPw] = useState(false);
 
   const [schoolForm, setSchoolForm] = useState({
     nameBn: data.school?.nameBn || "Dreamer's School & College",
@@ -50,6 +57,45 @@ export const SettingsModule: React.FC = () => {
   }, [data.school]);
 
   const canEdit = ['super_admin', 'principal', 'vice_principal', 'admin'].includes(effectiveRole);
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pwForm.next.trim().length < 8) {
+      pushToast({
+        title: language === 'bn' ? 'পাসওয়ার্ড খুবই ছোট' : 'Password too short',
+        message:
+          language === 'bn'
+            ? 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
+            : 'New password must be at least 8 characters.',
+        type: 'warning',
+      });
+      return;
+    }
+    if (pwForm.next !== pwForm.confirm) {
+      pushToast({
+        title: language === 'bn' ? 'পাসওয়ার্ড মেলেনি' : 'Passwords do not match',
+        type: 'warning',
+      });
+      return;
+    }
+    setChangingPw(true);
+    try {
+      await changeOwnPassword(pwForm.current, pwForm.next);
+      setPwForm({ current: '', next: '', confirm: '' });
+      pushToast({
+        title: language === 'bn' ? 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তিত হয়েছে' : 'Password updated successfully',
+        type: 'success',
+      });
+    } catch (err) {
+      pushToast({
+        title: language === 'bn' ? 'পাসওয়ার্ড পরিবর্তন ব্যর্থ' : 'Password update failed',
+        message: err instanceof Error ? err.message : String(err),
+        type: 'error',
+      });
+    } finally {
+      setChangingPw(false);
+    }
+  };
 
   const handleSaveSchool = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +182,80 @@ export const SettingsModule: React.FC = () => {
 
       {/* User, Role & Student Access Management */}
       <UserRoleManagementPanel canEdit={canEdit} />
+
+      {/* Self-service Password Change for Username/Password Accounts */}
+      {isPasswordUser && (
+        <section className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+            {language === 'bn' ? 'আমার পাসওয়ার্ড পরিবর্তন করুন' : 'Change My Password'}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {language === 'bn'
+              ? 'প্রতিষ্ঠানের দেওয়া প্রাথমিক পাসওয়ার্ড পরিবর্তন করে আপনার ব্যক্তিগত নতুন পাসওয়ার্ড সেট করুন।'
+              : 'Replace the temporary password issued by your school with your own private password.'}
+          </p>
+          <form
+            onSubmit={handleChangeOwnPassword}
+            className="mt-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end"
+          >
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                {language === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}
+              </label>
+              <input
+                required
+                type="password"
+                autoComplete="current-password"
+                value={pwForm.current}
+                onChange={(e) => setPwForm((p) => ({ ...p, current: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                {language === 'bn' ? 'নতুন পাসওয়ার্ড (৮+ অক্ষর)' : 'New Password (8+ chars)'}
+              </label>
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={pwForm.next}
+                onChange={(e) => setPwForm((p) => ({ ...p, next: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                {language === 'bn' ? 'নতুন পাসওয়ার্ড নিশ্চিত করুন' : 'Confirm New Password'}
+              </label>
+              <input
+                required
+                minLength={8}
+                type="password"
+                autoComplete="new-password"
+                value={pwForm.confirm}
+                onChange={(e) => setPwForm((p) => ({ ...p, confirm: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={changingPw}
+              className="btn-3d-orange rounded-lg px-4 py-2 font-semibold disabled:opacity-60 whitespace-nowrap cursor-pointer"
+            >
+              {changingPw
+                ? language === 'bn'
+                  ? 'হালনাগাদ হচ্ছে...'
+                  : 'Updating...'
+                : language === 'bn'
+                ? 'পাসওয়ার্ড সংরক্ষণ'
+                : 'Update Password'}
+            </button>
+          </form>
+        </section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* School Profile Form */}

@@ -2,18 +2,29 @@ import React, { useMemo, useState } from 'react';
 import {
   Camera,
   Check,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
   Link2,
   MailPlus,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { UserPhotoUploader } from './UserPhotoUploader';
 import { useSchool } from '../context/SchoolContext';
+import {
+  formatDisplayLoginId,
+  generateStrongPassword,
+  suggestUsernameFromRecord,
+} from '../lib/authCredentials';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../lib/firebase';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, ROLE_LABELS } from '../lib/utils';
@@ -44,9 +55,11 @@ interface MemberDraft {
 export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
   const {
     data,
+    schoolId,
     language,
     firebaseUser,
     isSuperAdmin,
+    createInstitutionUser,
     updateMemberAccess,
     updateMemberPhoto,
     createRoleInvite,
@@ -59,7 +72,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
     [isSuperAdmin]
   );
 
-  const [activeTab, setActiveTab] = useState<'members' | 'invites'>('members');
+  const [activeTab, setActiveTab] = useState<'create' | 'members' | 'invites'>('members');
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
 
@@ -76,10 +89,44 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
   const [linkingTarget, setLinkingTarget] = useState<
     | { mode: 'member'; member: SchoolMember }
     | { mode: 'invite' }
+    | { mode: 'create' }
     | null
   >(null);
   const [studentSearch, setStudentSearch] = useState('');
   const [studentClassFilter, setStudentClassFilter] = useState('all');
+
+  // Institution-provisioned Username/Password creation form
+  const [createForm, setCreateForm] = useState<{
+    name: string;
+    identifier: string;
+    password: string;
+    phone: string;
+    role: UserRole;
+    linkedStudentIds: string[];
+    photoUrl: string;
+  }>({
+    name: '',
+    identifier: '',
+    password: generateStrongPassword(10),
+    phone: '',
+    role: 'teacher',
+    linkedStudentIds: [],
+    photoUrl: '',
+  });
+  const [showCreatePassword, setShowCreatePassword] = useState(true);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [quickFillTarget, setQuickFillTarget] = useState('');
+  const [issuedCredentialSlip, setIssuedCredentialSlip] = useState<{
+    name: string;
+    displayLoginId: string;
+    password: string;
+    role: UserRole;
+    campusName: string;
+    loginUrl: string;
+    syncedDocs: number;
+  } | null>(null);
+  const [copiedSlip, setCopiedSlip] = useState(false);
 
   // Pre-assign email invite form
   const [inviteForm, setInviteForm] = useState<{
@@ -148,6 +195,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
         return (
           m.name.toLowerCase().includes(q) ||
           m.email.toLowerCase().includes(q) ||
+          (m.username || '').toLowerCase().includes(q) ||
           ROLE_LABELS[m.role].en.toLowerCase().includes(q) ||
           ROLE_LABELS[m.role].bn.includes(q)
         );
@@ -220,6 +268,181 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
       });
     } finally {
       setSavingUid(null);
+    }
+  };
+
+  const handleQuickFillSelection = (encodedKey: string) => {
+    setQuickFillTarget(encodedKey);
+    if (!encodedKey) return;
+    const [kind, id] = encodedKey.split('::');
+    if (kind === 'staff') {
+      const staff = data.staff.find((s) => s.id === id);
+      if (!staff) return;
+      const suggestedUser = suggestUsernameFromRecord(
+        staff.employeeCode || staff.nameEn || staff.nameBn,
+        'staff'
+      );
+      const staffRoleMap: Record<string, UserRole> = {
+        Accountant: 'accountant',
+        Librarian: 'librarian',
+        'HR Manager': 'hr_manager',
+        'Transport Manager': 'transport_manager',
+      };
+      const inferredRole: UserRole = staffRoleMap[staff.designation] || 'teacher';
+      setCreateForm((prev) => ({
+        ...prev,
+        name: language === 'bn' ? staff.nameBn || staff.nameEn : staff.nameEn || staff.nameBn,
+        identifier: staff.email && staff.email.includes('@') ? staff.email.toLowerCase() : suggestedUser,
+        phone: staff.phone || '',
+        role: assignableRoles.includes(inferredRole) ? inferredRole : 'teacher',
+        linkedStudentIds: [],
+        photoUrl: staff.photoUrl || '',
+      }));
+    } else if (kind === 'student') {
+      const st = data.students.find((s) => s.id === id);
+      if (!st) return;
+      const suggestedUser = suggestUsernameFromRecord(st.studentCode || `st${st.roll}`, 'st');
+      setCreateForm((prev) => ({
+        ...prev,
+        name: language === 'bn' ? st.nameBn || st.nameEn : st.nameEn || st.nameBn,
+        identifier: suggestedUser,
+        phone: st.guardianPhone || '',
+        role: 'student',
+        linkedStudentIds: [st.id],
+        photoUrl: st.photoUrl || '',
+      }));
+    } else if (kind === 'parent') {
+      const st = data.students.find((s) => s.id === id);
+      if (!st) return;
+      const suggestedUser = suggestUsernameFromRecord(`parent.${st.studentCode || st.roll}`, 'parent');
+      setCreateForm((prev) => ({
+        ...prev,
+        name: st.guardianName || `${st.nameEn} (Guardian)`,
+        identifier: suggestedUser,
+        phone: st.guardianPhone || '',
+        role: 'parent',
+        linkedStudentIds: [st.id],
+        photoUrl: '',
+      }));
+    }
+  };
+
+  const handleCreateInstitutionUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit) return;
+    setCreateError('');
+    setCreatingUser(true);
+    try {
+      const tempPassword = createForm.password.trim();
+      const result = await createInstitutionUser({
+        name: createForm.name,
+        identifier: createForm.identifier,
+        password: tempPassword,
+        phone: createForm.phone,
+        role: createForm.role,
+        linkedStudentIds:
+          createForm.role === 'parent' || createForm.role === 'student'
+            ? createForm.linkedStudentIds
+            : [],
+        photoUrl: createForm.photoUrl,
+      });
+
+      const campusName =
+        language === 'bn'
+          ? data.school?.nameBn || data.school?.nameEn || "Dreamer's School & College"
+          : data.school?.nameEn || data.school?.nameBn || "Dreamer's School & College";
+      const baseOrigin =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}${window.location.pathname}`
+          : '';
+      const loginUrl = baseOrigin ? `${baseOrigin}?campus=${encodeURIComponent(schoolId)}` : '';
+
+      setIssuedCredentialSlip({
+        name: result.name,
+        displayLoginId: result.displayLoginId,
+        password: tempPassword,
+        role: result.role,
+        campusName,
+        loginUrl,
+        syncedDocs: result.syncedDocs,
+      });
+      setCopiedSlip(false);
+      pushToast({
+        title:
+          language === 'bn'
+            ? 'নতুন ইউজার অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে'
+            : 'User account provisioned successfully',
+        message:
+          language === 'bn'
+            ? `${result.name} (${result.displayLoginId}) · ${ROLE_LABELS[result.role].bn}`
+            : `${result.name} (${result.displayLoginId}) · ${ROLE_LABELS[result.role].en}`,
+        type: 'success',
+      });
+
+      setCreateForm({
+        name: '',
+        identifier: '',
+        password: generateStrongPassword(10),
+        phone: '',
+        role: 'teacher',
+        linkedStudentIds: [],
+        photoUrl: '',
+      });
+      setQuickFillTarget('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCreateError(msg);
+      pushToast({
+        title: language === 'bn' ? 'ইউজার তৈরি করা যায়নি' : 'Could not create user',
+        message: msg,
+        type: 'error',
+      });
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleCopyCredentialSlip = async () => {
+    if (!issuedCredentialSlip) return;
+    const roleLabel = ROLE_LABELS[issuedCredentialSlip.role][language];
+    const slipText =
+      language === 'bn'
+        ? [
+            `🏫 ${issuedCredentialSlip.campusName} — লগইন তথ্য`,
+            `নাম: ${issuedCredentialSlip.name}`,
+            `রোল: ${roleLabel}`,
+            `ইউজারনেম / ইমেইল: ${issuedCredentialSlip.displayLoginId}`,
+            `পাসওয়ার্ড: ${issuedCredentialSlip.password}`,
+            issuedCredentialSlip.loginUrl ? `লগইন লিংক: ${issuedCredentialSlip.loginUrl}` : '',
+            'নিরাপত্তার জন্য প্রথমবার লগইনের পর সেটিংস থেকে পাসওয়ার্ড পরিবর্তন করে নিন।',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : [
+            `${issuedCredentialSlip.campusName} — Portal Login Credentials`,
+            `Name: ${issuedCredentialSlip.name}`,
+            `Role: ${roleLabel}`,
+            `Username / Email: ${issuedCredentialSlip.displayLoginId}`,
+            `Password: ${issuedCredentialSlip.password}`,
+            issuedCredentialSlip.loginUrl ? `Login URL: ${issuedCredentialSlip.loginUrl}` : '',
+            'For security, please change your password from Settings after your first sign-in.',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(slipText);
+      setCopiedSlip(true);
+      pushToast({
+        title: language === 'bn' ? 'লগইন তথ্য কপি হয়েছে' : 'Credentials copied to clipboard',
+        type: 'success',
+      });
+      window.setTimeout(() => setCopiedSlip(false), 2500);
+    } catch {
+      pushToast({
+        title: language === 'bn' ? 'কপি করা যায়নি' : 'Could not copy automatically',
+        type: 'warning',
+      });
     }
   };
 
@@ -296,8 +519,9 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
   const modalSelectedIds: string[] = useMemo(() => {
     if (!linkingTarget) return [];
     if (linkingTarget.mode === 'invite') return inviteForm.linkedStudentIds;
+    if (linkingTarget.mode === 'create') return createForm.linkedStudentIds;
     return getDraft(linkingTarget.member).linkedStudentIds;
-  }, [linkingTarget, inviteForm.linkedStudentIds, drafts]);
+  }, [linkingTarget, inviteForm.linkedStudentIds, createForm.linkedStudentIds, drafts]);
 
   const toggleStudentLink = (studentId: string) => {
     if (!linkingTarget) return;
@@ -308,6 +532,8 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
 
     if (linkingTarget.mode === 'invite') {
       setInviteForm((prev) => ({ ...prev, linkedStudentIds: nextIds }));
+    } else if (linkingTarget.mode === 'create') {
+      setCreateForm((prev) => ({ ...prev, linkedStudentIds: nextIds }));
     } else {
       setMemberDraft(linkingTarget.member, { linkedStudentIds: nextIds });
     }
@@ -335,17 +561,34 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
           <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <UserCheck className="w-4 h-4 text-blue-700 dark:text-blue-400" />
             {language === 'bn'
-              ? 'ইউজার, রোল ও শিক্ষার্থী লিঙ্ক ম্যানেজমেন্ট'
-              : 'User, Role & Student Access Management'}
+              ? 'ইউজার অ্যাকাউন্ট, রোল ও শিক্ষার্থী লিঙ্ক ম্যানেজমেন্ট'
+              : 'User Accounts, Roles & Student Access Management'}
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
             {language === 'bn'
-              ? 'Google লগইন করা যেকোনো ইউজারের রোল পরিবর্তন, সক্রিয়/নিষ্ক্রিয় করা এবং অভিভাবক বা শিক্ষার্থীকে নির্দিষ্ট স্টুডেন্টের সাথে লিঙ্ক করুন।'
-              : 'Assign roles to signed-in Google accounts, pre-assign roles by email before sign-in, and link parents or students to specific student profiles.'}
+              ? 'প্রতিষ্ঠান থেকে সরাসরি ইউজারনেম ও পাসওয়ার্ড দিয়ে যেকোনো শিক্ষক, স্টাফ, শিক্ষার্থী বা অভিভাবক তৈরি করুন, রোল পরিবর্তন করুন এবং শিক্ষার্থী লিঙ্ক করুন।'
+              : 'Provision new teacher, staff, student, or parent accounts directly with username & password, manage roles, or pre-assign Google emails.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 self-start">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 self-start">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateError('');
+                setActiveTab('create');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                activeTab === 'create'
+                  ? 'bg-orange-600 text-white shadow-sm'
+                  : 'text-orange-700 dark:text-orange-400 hover:bg-white/70 dark:hover:bg-slate-800'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {language === 'bn' ? 'নতুন ইউজার তৈরি' : 'Add User (Password)'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab('members')}
@@ -369,8 +612,8 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
             }`}
           >
             {language === 'bn'
-              ? `ইমেইল আমন্ত্রণ (${stats.pendingInvites})`
-              : `Email Pre-Assign (${stats.pendingInvites})`}
+              ? `Google আমন্ত্রণ (${stats.pendingInvites})`
+              : `Google Invites (${stats.pendingInvites})`}
           </button>
         </div>
       </div>
@@ -410,6 +653,249 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
           </p>
         </div>
       </div>
+
+      {/* TAB 0: INSTITUTION USER PROVISIONING (USERNAME & PASSWORD) */}
+      {activeTab === 'create' && canEdit && (
+        <form
+          onSubmit={handleCreateInstitutionUser}
+          className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-5 space-y-5"
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-4 border-b border-slate-200/70 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                {language === 'bn'
+                  ? 'প্রতিষ্ঠান থেকে নতুন ইউজার অ্যাকাউন্ট তৈরি করুন (ইউজারনেম ও পাসওয়ার্ড)'
+                  : 'Create Institution User Account (Username & Password)'}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                {language === 'bn'
+                  ? 'অ্যাডমিন হিসেবে যেকোনো শিক্ষক, হিসাবরক্ষক, লাইব্রেরিয়ান, শিক্ষার্থী বা অভিভাবকের জন্য ইউজারনেম ও পাসওয়ার্ড তৈরি করে দিন। তৈরির সাথে সাথেই প্রিন্ট/কপি করার মতো লগইন স্লিপ পাওয়া যাবে এবং ডাটা স্বয়ংক্রিয়ভাবে সিঙ্ক হবে।'
+                  : 'Provision login credentials directly for any teacher, accountant, staff member, student, or parent. Campus data syncs automatically and a copyable/printable login slip is generated immediately.'}
+              </p>
+            </div>
+
+            <div className="w-full md:w-72 shrink-0">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                {language === 'bn'
+                  ? 'বিদ্যমান শিক্ষার্থী/স্টাফ থেকে অটো-ফিল (ঐচ্ছিক)'
+                  : 'Quick-Fill from Existing Record (Optional)'}
+              </label>
+              <select
+                value={quickFillTarget}
+                onChange={(e) => handleQuickFillSelection(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="">
+                  {language === 'bn' ? '— ম্যানুয়ালি লিখুন —' : '— Enter manually —'}
+                </option>
+                {data.staff.length > 0 && (
+                  <optgroup label={language === 'bn' ? 'শিক্ষক ও স্টাফ' : 'Teachers & Staff'}>
+                    {data.staff.map((stf) => (
+                      <option key={`staff-${stf.id}`} value={`staff::${stf.id}`}>
+                        {stf.employeeCode} · {language === 'bn' ? stf.nameBn : stf.nameEn}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {data.students.length > 0 && (
+                  <optgroup label={language === 'bn' ? 'শিক্ষার্থী অ্যাকাউন্ট' : 'Student Accounts'}>
+                    {data.students.map((st) => (
+                      <option key={`student-${st.id}`} value={`student::${st.id}`}>
+                        {st.studentCode} · {language === 'bn' ? st.nameBn : st.nameEn} ({st.className})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {data.students.length > 0 && (
+                  <optgroup label={language === 'bn' ? 'অভিভাবক অ্যাকাউন্ট' : 'Parent / Guardian Accounts'}>
+                    {data.students.map((st) => (
+                      <option key={`parent-${st.id}`} value={`parent::${st.id}`}>
+                        {st.guardianName} ({language === 'bn' ? st.nameBn : st.nameEn})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+          </div>
+
+          {createError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs leading-relaxed text-rose-800 dark:text-rose-200"
+            >
+              {createError}
+            </div>
+          )}
+
+          <UserPhotoUploader
+            value={createForm.photoUrl}
+            onChange={(nextUrl) => setCreateForm((prev) => ({ ...prev, photoUrl: nextUrl }))}
+            language={language}
+            fallbackSrc={
+              createForm.role === 'student'
+                ? ASSETS.studentAvatar
+                : createForm.role === 'principal' || createForm.role === 'super_admin'
+                ? ASSETS.principalAvatar
+                : ASSETS.teacherAvatar
+            }
+            labelBn="ইউজারের ছবি (ঐচ্ছিক)"
+            labelEn="User Photo (Optional)"
+            disabled={creatingUser}
+            compact
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {language === 'bn' ? 'পূর্ণ নাম *' : 'Full Name *'}
+              </label>
+              <input
+                required
+                value={createForm.name}
+                onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
+                placeholder={language === 'bn' ? 'যেমন: মোঃ রহিম উদ্দিন' : 'e.g. Md. Rahim Uddin'}
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {language === 'bn' ? 'ইউজারনেম অথবা ইমেইল *' : 'Username or Email *'}
+              </label>
+              <input
+                required
+                value={createForm.identifier}
+                onChange={(e) =>
+                  setCreateForm((prev) => ({ ...prev, identifier: e.target.value.replace(/\s+/g, '') }))
+                }
+                placeholder={
+                  language === 'bn' ? 'rahim.teacher বা st2026001' : 'rahim.teacher or user@school.edu.bd'
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
+              />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {language === 'bn'
+                  ? 'ছোট ইউজারনেম (যেমন: st2026001) বা পূর্ণ ইমেইল দুটোই দেওয়া যাবে।'
+                  : 'Enter a short username (e.g. st2026001) or full email address.'}
+              </p>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {language === 'bn' ? 'পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *' : 'Password (Min 8 chars) *'}
+              </label>
+              <div className="mt-1 flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <input
+                    required
+                    minLength={8}
+                    maxLength={72}
+                    type={showCreatePassword ? 'text' : 'password'}
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm((prev) => ({ ...prev, password: e.target.value }))}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3 pr-8 py-2 font-mono text-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePassword((s) => !s)}
+                    aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    {showCreatePassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCreateForm((prev) => ({ ...prev, password: generateStrongPassword(10) }))
+                  }
+                  title={language === 'bn' ? 'নতুন শক্তিশালী পাসওয়ার্ড জেনারেট করুন' : 'Generate strong password'}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {language === 'bn' ? 'নির্ধারিত রোল *' : 'Assigned Role *'}
+              </label>
+              <select
+                value={createForm.role}
+                onChange={(e) =>
+                  setCreateForm((prev) => ({ ...prev, role: e.target.value as UserRole }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-slate-100"
+              >
+                {assignableRoles.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r][language]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                {language === 'bn' ? 'মোবাইল নম্বর (ঐচ্ছিক)' : 'Phone Number (Optional)'}
+              </label>
+              <input
+                type="tel"
+                value={createForm.phone}
+                onChange={(e) => setCreateForm((prev) => ({ ...prev, phone: e.target.value }))}
+                placeholder="+880 17XX-XXXXXX"
+                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="flex items-end gap-2">
+              {(createForm.role === 'parent' || createForm.role === 'student') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentSearch('');
+                    setStudentClassFilter('all');
+                    setLinkingTarget({ mode: 'create' });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  {language === 'bn'
+                    ? `শিক্ষার্থী (${createForm.linkedStudentIds.length})`
+                    : `Students (${createForm.linkedStudentIds.length})`}
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg btn-3d-orange disabled:opacity-60 px-4 py-2 font-semibold whitespace-nowrap cursor-pointer"
+              >
+                {creatingUser ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="w-3.5 h-3.5" />
+                )}
+                {creatingUser
+                  ? language === 'bn'
+                    ? 'তৈরি হচ্ছে...'
+                    : 'Creating...'
+                  : language === 'bn'
+                  ? 'ইউজার তৈরি ও স্লিপ দেখুন'
+                  : 'Create User & Issue Slip'}
+              </button>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {language === 'bn'
+              ? 'সুরক্ষা নোট: পাসওয়ার্ড সরাসরি Firebase Authentication-এ এনক্রিপ্টেড অবস্থায় সংরক্ষিত হয় (ডাটাবেসে প্লেইনটেক্সট পাসওয়ার্ড রাখা হয় না)। অ্যাকাউন্ট তৈরির সাথে সাথেই প্রদর্শিত স্লিপ থেকে পাসওয়ার্ড কপি বা প্রিন্ট করে ইউজারকে দিয়ে দিন।'
+              : 'Security note: Passwords are stored exclusively in Firebase Authentication (never in plaintext in Firestore). Copy or print the credential slip shown immediately after creation.'}
+          </p>
+        </form>
+      )}
 
       {/* TAB 1: REGISTERED MEMBERS */}
       {activeTab === 'members' && (
@@ -458,7 +944,7 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                     <th className="py-2.5 pr-4 font-semibold">
-                      {language === 'bn' ? 'ইউজার ও ইমেইল' : 'User & Google Email'}
+                      {language === 'bn' ? 'ইউজার ও লগইন আইডি' : 'User & Login ID'}
                     </th>
                     <th className="py-2.5 px-3 font-semibold">
                       {language === 'bn' ? 'নির্ধারিত রোল' : 'Assigned Role'}
@@ -531,7 +1017,15 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                                {member.email}
+                                {formatDisplayLoginId(member.email, member.username)}
+                                <span className="ml-1.5 font-sans text-slate-500">
+                                  ·{' '}
+                                  {member.authMethod === 'password'
+                                    ? language === 'bn'
+                                      ? 'ইউজারনেম/পাসওয়ার্ড'
+                                      : 'Username/Password'
+                                    : 'Google'}
+                                </span>
                                 {isBootstrapRow && (
                                   <span className="ml-1.5 font-sans text-slate-500">
                                     · {language === 'bn' ? 'মূল অ্যাডমিন' : 'Root Admin'}
@@ -901,7 +1395,9 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {linkingTarget.mode === 'member'
-                    ? `${linkingTarget.member.name} (${linkingTarget.member.email})`
+                    ? `${linkingTarget.member.name} (${formatDisplayLoginId(linkingTarget.member.email, linkingTarget.member.username)})`
+                    : linkingTarget.mode === 'create'
+                    ? createForm.name || createForm.identifier || (language === 'bn' ? 'নতুন ইউজার' : 'New User')
                     : inviteForm.email || (language === 'bn' ? 'নতুন আমন্ত্রণ' : 'New Invite')}
                   {' · '}
                   {language === 'bn'
@@ -991,6 +1487,10 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                   ? language === 'bn'
                     ? 'নির্বাচন শেষে মূল তালিকায় "সংরক্ষণ ও সিঙ্ক" চাপুন।'
                     : 'Click "Save & Sync" in the table to apply.'
+                  : linkingTarget.mode === 'create'
+                  ? language === 'bn'
+                    ? 'ইউজার তৈরি করলেই এই শিক্ষার্থীগুলোর ডাটা স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
+                    : 'Selected students will sync automatically upon user creation.'
                   : language === 'bn'
                   ? 'আমন্ত্রণ সংরক্ষণ করলে এই শিক্ষার্থী লিঙ্ক যুক্ত থাকবে।'
                   : 'Links will be saved with the invitation.'}
@@ -1069,6 +1569,125 @@ export const UserRoleManagementPanel: React.FC<{ canEdit: boolean }> = ({ canEdi
                   : language === 'bn'
                   ? 'ছবি সংরক্ষণ'
                   : 'Save Photo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ONE-TIME CREDENTIAL HANDOVER SLIP MODAL */}
+      {issuedCredentialSlip && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  {language === 'bn'
+                    ? 'ইউজার লগইন স্লিপ প্রস্তুত'
+                    : 'User Login Credential Slip Ready'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {issuedCredentialSlip.campusName} ·{' '}
+                  {language === 'bn'
+                    ? `${issuedCredentialSlip.syncedDocs}টি রেকর্ড সিঙ্ক হয়েছে`
+                    : `${issuedCredentialSlip.syncedDocs} records synced`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIssuedCredentialSlip(null)}
+                aria-label="Close"
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {language === 'bn' ? 'ইউজারের নাম' : 'User Name'}
+                </span>
+                <span className="font-semibold text-slate-900 dark:text-white text-right">
+                  {issuedCredentialSlip.name}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {language === 'bn' ? 'রোল' : 'Role'}
+                </span>
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {ROLE_LABELS[issuedCredentialSlip.role][language]}
+                </span>
+              </div>
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {language === 'bn' ? 'ইউজারনেম / ইমেইল' : 'Username / Email'}
+                </span>
+                <span className="font-mono font-bold text-slate-950 dark:text-white select-all">
+                  {issuedCredentialSlip.displayLoginId}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-slate-500 dark:text-slate-400">
+                  {language === 'bn' ? 'পাসওয়ার্ড' : 'Temporary Password'}
+                </span>
+                <span className="font-mono font-bold text-orange-700 dark:text-orange-400 select-all">
+                  {issuedCredentialSlip.password}
+                </span>
+              </div>
+              {issuedCredentialSlip.loginUrl && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <span className="block text-slate-500 dark:text-slate-400 mb-1">
+                    {language === 'bn' ? 'পোর্টাল লগইন লিংক' : 'Portal Login URL'}
+                  </span>
+                  <p className="font-mono text-[11px] text-slate-700 dark:text-slate-300 break-all select-all">
+                    {issuedCredentialSlip.loginUrl}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3">
+              {language === 'bn'
+                ? 'গুরুত্বপূর্ণ: নিরাপত্তার কারণে এই পাসওয়ার্ডটি ডাটাবেসে সংরক্ষিত থাকছে না। এই উইন্ডোটি বন্ধ করার আগেই কপি বা প্রিন্ট করে ইউজারকে দিয়ে দিন।'
+                : 'Important: For security, this password is not saved in the database. Copy or print it now before closing this window.'}
+            </p>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 no-print">
+              <button
+                type="button"
+                onClick={() => void handleCopyCredentialSlip()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                {copiedSlip ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedSlip
+                  ? language === 'bn'
+                    ? 'কপি হয়েছে'
+                    : 'Copied'
+                  : language === 'bn'
+                  ? 'কপি (WhatsApp/SMS)'
+                  : 'Copy for SMS/WhatsApp'}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {language === 'bn' ? 'প্রিন্ট' : 'Print'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIssuedCredentialSlip(null)}
+                className="btn-3d-orange rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                {language === 'bn' ? 'সম্পন্ন' : 'Done'}
               </button>
             </div>
           </div>

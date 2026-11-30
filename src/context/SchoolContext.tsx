@@ -27,6 +27,7 @@ import {
 import {
   auth,
   BOOTSTRAP_ADMIN_EMAIL,
+  changeCurrentUserPassword,
   db,
   DEFAULT_SCHOOL_EIIN,
   DEFAULT_SCHOOL_EMAIL,
@@ -37,8 +38,14 @@ import {
   isLegacyDefaultSchoolName,
   logoutUser,
   OperationType,
+  provisionEmailPasswordAccount,
+  signInWithEmailPassword,
   signInWithGoogle,
 } from '../lib/firebase';
+import {
+  mapCredentialAuthError,
+  normalizeLoginIdentifier,
+} from '../lib/authCredentials';
 import { seedInitialSchoolData } from '../lib/seedData';
 import {
   buildPublicCampusDirectory,
@@ -123,6 +130,29 @@ export interface CreateCampusInput {
   switchImmediately?: boolean;
 }
 
+export interface CreateInstitutionUserInput {
+  name: string;
+  identifier: string; // Username (e.g. "rahim.teacher") or email
+  password: string;
+  role: UserRole;
+  phone?: string;
+  linkedStudentIds?: string[];
+  photoUrl?: string;
+  allowedModules?: ModuleKey[];
+  adminScope?: string;
+}
+
+export interface CreatedInstitutionUserResult {
+  uid: string;
+  name: string;
+  displayLoginId: string;
+  loginEmail: string;
+  username: string;
+  role: UserRole;
+  campusId: string;
+  syncedDocs: number;
+}
+
 export interface ToastItem {
   id: string;
   title: string;
@@ -180,6 +210,7 @@ interface SchoolContextValue {
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
   signIn: () => Promise<void>;
+  signInWithCredentials: (identifier: string, password: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   seedDemoSchool: () => Promise<void>;
   seeding: boolean;
@@ -187,6 +218,8 @@ interface SchoolContextValue {
   updateRecord: (colName: string, docId: string, updates: Record<string, unknown>) => Promise<void>;
   deleteRecord: (colName: string, docId: string) => Promise<void>;
   updateSchoolSettings: (updates: Record<string, unknown>) => Promise<void>;
+  createInstitutionUser: (payload: CreateInstitutionUserInput) => Promise<CreatedInstitutionUserResult>;
+  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   updateMemberAccess: (
     member: SchoolMember,
     updates: {
@@ -497,8 +530,54 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             );
             setSeeding(false);
           }
+        } else if (
+          !user.emailVerified &&
+          user.providerData?.some((p) => p.providerId === 'password')
+        ) {
+          // Institution-provisioned Username/Password account:
+          // Must already have an Admin-provisioned users/{uid} profile and schools/{schoolId}/members/{uid} record.
+          consumePendingLoginCampus();
+          if (!existingProfile) {
+            const unapprovedMsg =
+              language === 'bn'
+                ? 'এই অ্যাকাউন্টটি প্রতিষ্ঠানের অ্যাডমিন দ্বারা নিবন্ধিত নয়। অনুগ্রহ করে স্কুল অফিসে যোগাযোগ করুন।'
+                : 'This account has not been provisioned by a school administrator. Please contact the school office.';
+            setAuthError(unapprovedMsg);
+            pushToast({
+              title: language === 'bn' ? 'অনুমোদিত অ্যাকাউন্ট নয়' : 'Unprovisioned Account',
+              message: unapprovedMsg,
+              type: 'error',
+            });
+            await logoutUser();
+            return;
+          }
+
+          const assignedSchoolId = existingProfile.schoolId || DEFAULT_SCHOOL_ID;
+          const memberSnap = await getDoc(doc(db, 'schools', assignedSchoolId, 'members', user.uid));
+          if (memberSnap.exists() && (memberSnap.data() as SchoolMember).status === 'inactive') {
+            const inactiveMsg =
+              language === 'bn'
+                ? 'আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় করা আছে। অনুগ্রহ করে প্রতিষ্ঠানের অ্যাডমিনের সাথে যোগাযোগ করুন।'
+                : 'Your account is currently inactive. Please contact your school administrator.';
+            setAuthError(inactiveMsg);
+            pushToast({
+              title: language === 'bn' ? 'অ্যাকাউন্ট নিষ্ক্রিয়' : 'Account Inactive',
+              message: inactiveMsg,
+              type: 'warning',
+            });
+            await logoutUser();
+            return;
+          }
+
+          setProfile(existingProfile);
+          setActiveCampusId(assignedSchoolId);
+          try {
+            localStorage.setItem(ACTIVE_CAMPUS_STORAGE_KEY, assignedSchoolId);
+          } catch {
+            // ignore storage errors
+          }
         } else {
-          // Non-bootstrap user (Guardian, Student, Teacher, Branch Admin):
+          // Non-bootstrap Google user (Guardian, Student, Teacher, Branch Admin):
           // 1. Discover requested campus (?campus= or Public Campus Selector) + all active campuses from public directory
           const pendingLoginCampus = consumePendingLoginCampus();
           let urlCampusParam = '';
@@ -1023,6 +1102,37 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [language, pushToast]);
 
+  const signInWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<boolean> => {
+      setAuthLoading(true);
+      setAuthError(null);
+      try {
+        const normalized = normalizeLoginIdentifier(identifier, language);
+        if (!password || password.length < 6) {
+          throw new Error(
+            language === 'bn'
+              ? 'অনুগ্রহ করে আপনার সঠিক পাসওয়ার্ড দিন (কমপক্ষে ৬ অক্ষর)।'
+              : 'Please enter your password (at least 6 characters).'
+          );
+        }
+        await signInWithEmailPassword(normalized.loginEmail, password);
+        return true;
+      } catch (err) {
+        const friendlyMsg = mapCredentialAuthError(err, language);
+        setAuthError(friendlyMsg);
+        pushToast({
+          title: language === 'bn' ? 'লগইন ব্যর্থ হয়েছে' : 'Sign-in failed',
+          message: friendlyMsg,
+          type: 'error',
+        });
+        return false;
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [language, pushToast]
+  );
+
   const signOut = useCallback(async () => {
     setPreviewRole(null);
     await logoutUser();
@@ -1418,6 +1528,238 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { syncedDocs: pendingOps.length };
     },
     [firebaseUser, schoolId, isBootstrap, data, logAudit]
+  );
+
+  const createInstitutionUser = useCallback(
+    async (payload: CreateInstitutionUserInput): Promise<CreatedInstitutionUserResult> => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      const isAuthorizedAdmin =
+        isBootstrap || hasMainCampusControl || ADMIN_ROLES.includes(actualRole);
+      if (!isAuthorizedAdmin) {
+        throw new Error(
+          language === 'bn'
+            ? 'নতুন ইউজার তৈরি করার অনুমতি শুধুমাত্র প্রতিষ্ঠানের অ্যাডমিনের রয়েছে।'
+            : 'Only school administrators can provision new user accounts.'
+        );
+      }
+
+      const isAdminTierTarget = ADMIN_ROLES.includes(payload.role);
+      const canCreateAdminTier = isBootstrap || actualRole === 'super_admin';
+      if (isAdminTierTarget && !canCreateAdminTier) {
+        throw new Error(
+          language === 'bn'
+            ? 'সুপার অ্যাডমিন, অধ্যক্ষ, উপাধ্যক্ষ বা অ্যাডমিন অ্যাকাউন্ট শুধুমাত্র সুপার অ্যাডমিন তৈরি করতে পারবেন।'
+            : 'Only a Super Admin can create Super Admin, Principal, Vice Principal, or Admin accounts.'
+        );
+      }
+
+      const cleanName = payload.name.trim().slice(0, 120);
+      if (!cleanName) {
+        throw new Error(
+          language === 'bn' ? 'ইউজারের পূর্ণ নাম লিখুন।' : 'Please enter the user full name.'
+        );
+      }
+
+      const normalized = normalizeLoginIdentifier(payload.identifier, language);
+      const rawPassword = payload.password.trim();
+      if (rawPassword.length < 8 || rawPassword.length > 72) {
+        throw new Error(
+          language === 'bn'
+            ? 'পাসওয়ার্ড ৮ থেকে ৭২ অক্ষরের মধ্যে হতে হবে।'
+            : 'Password must be between 8 and 72 characters.'
+        );
+      }
+
+      const duplicateMember = data.members.find(
+        (m) =>
+          m.email.toLowerCase() === normalized.loginEmail ||
+          (normalized.username && m.username?.toLowerCase() === normalized.username)
+      );
+      if (duplicateMember) {
+        throw new Error(
+          language === 'bn'
+            ? 'এই ইউজারনেম বা ইমেইল দিয়ে ইতিমধ্যে এই ক্যাম্পাসে ইউজার নিবন্ধিত আছে।'
+            : 'A user with this username or email already exists on this campus.'
+        );
+      }
+
+      // 1. Create the Firebase Auth Email/Password account using an isolated secondary app instance
+      let provisionedUid = '';
+      try {
+        const created = await provisionEmailPasswordAccount(
+          normalized.loginEmail,
+          rawPassword,
+          cleanName
+        );
+        provisionedUid = created.uid;
+      } catch (err) {
+        throw new Error(mapCredentialAuthError(err, language));
+      }
+
+      const cleanStudentIds = Array.from(new Set(payload.linkedStudentIds || [])).slice(0, 20);
+      const cleanPhotoUrl = (payload.photoUrl || '').trim().slice(0, 65000);
+      const cleanAllowedModules =
+        Array.isArray(payload.allowedModules) && payload.allowedModules.length > 0
+          ? Array.from(new Set<ModuleKey>(['dashboard', ...payload.allowedModules])).slice(0, 25)
+          : undefined;
+
+      // 2. Write users/{uid} profile binding the user directly to this campus & role
+      const userProfileDoc: Record<string, unknown> = {
+        uid: provisionedUid,
+        email: normalized.loginEmail.slice(0, 200),
+        displayName: cleanName,
+        photoURL: cleanPhotoUrl.startsWith('http') ? cleanPhotoUrl.slice(0, 500) : '',
+        role: payload.role,
+        schoolId,
+        phone: (payload.phone || '').trim().slice(0, 30),
+        username: normalized.username.slice(0, 60),
+        authMethod: 'password',
+        preferredLanguage: language,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      try {
+        await setDoc(doc(db, 'users', provisionedUid), userProfileDoc);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `users/${provisionedUid}`);
+      }
+
+      // 3. Write schools/{schoolId}/members/{uid} membership record
+      const linkedUids = Array.from(
+        new Set([
+          firebaseUser.uid,
+          provisionedUid,
+          ...(data.school?.ownerUid ? [data.school.ownerUid] : []),
+        ])
+      ).slice(0, 50);
+
+      const memberDocPayload: Record<string, unknown> = {
+        uid: provisionedUid,
+        schoolId,
+        ownerUid: firebaseUser.uid,
+        linkedUserUids: linkedUids,
+        name: cleanName,
+        email: normalized.loginEmail.slice(0, 200),
+        username: normalized.username.slice(0, 60),
+        authMethod: 'password',
+        role: payload.role,
+        status: 'active',
+        linkedStudentIds: cleanStudentIds,
+        photoUrl: cleanPhotoUrl,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanAllowedModules) {
+        memberDocPayload.allowedModules = cleanAllowedModules;
+      }
+      if (payload.adminScope && payload.adminScope.trim()) {
+        memberDocPayload.adminScope = payload.adminScope.trim().slice(0, 80);
+      }
+      if (isAdminTierTarget && canCreateAdminTier) {
+        memberDocPayload.managedByUid = firebaseUser.uid;
+      }
+
+      const memberPath = `schools/${schoolId}/members/${provisionedUid}`;
+      try {
+        await setDoc(doc(db, 'schools', schoolId, 'members', provisionedUid), memberDocPayload);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, memberPath);
+      }
+
+      // 4. Add new user UID to campus root linkedUserUids (best-effort) so multi-campus lists see it
+      if (data.school && (data.school.linkedUserUids?.length || 0) < 50) {
+        try {
+          await updateDoc(doc(db, 'schools', schoolId), {
+            linkedUserUids: arrayUnion(provisionedUid),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking; direct school get() already works via isSchoolMember(schoolId)
+        }
+      }
+
+      // 5. Immediately synchronize role-scoped campus collections so the user sees data on first login
+      const tempMember: SchoolMember = {
+        id: provisionedUid,
+        uid: provisionedUid,
+        schoolId,
+        ownerUid: firebaseUser.uid,
+        linkedUserUids: linkedUids,
+        name: cleanName,
+        email: normalized.loginEmail,
+        username: normalized.username,
+        authMethod: 'password',
+        role: payload.role,
+        status: 'active',
+        linkedStudentIds: cleanStudentIds,
+        photoUrl: cleanPhotoUrl,
+        allowedModules: cleanAllowedModules,
+        adminScope: payload.adminScope?.trim().slice(0, 80),
+      };
+
+      let syncedDocs = 0;
+      try {
+        const syncRes = await updateMemberAccess(tempMember, {
+          role: payload.role,
+          status: 'active',
+          linkedStudentIds: cleanStudentIds,
+          allowedModules: cleanAllowedModules,
+          adminScope: payload.adminScope,
+        });
+        syncedDocs = syncRes.syncedDocs;
+      } catch (syncErr) {
+        console.warn('Initial collection sync for new user partially skipped:', syncErr);
+      }
+
+      await logAudit(
+        'CREATE_INSTITUTION_USER',
+        'Settings',
+        `Provisioned password account for ${cleanName} (${normalized.displayLoginId}) as ${payload.role} [syncedDocs=${syncedDocs}]`
+      );
+
+      return {
+        uid: provisionedUid,
+        name: cleanName,
+        displayLoginId: normalized.displayLoginId,
+        loginEmail: normalized.loginEmail,
+        username: normalized.username,
+        role: payload.role,
+        campusId: schoolId,
+        syncedDocs,
+      };
+    },
+    [
+      firebaseUser,
+      isBootstrap,
+      hasMainCampusControl,
+      actualRole,
+      language,
+      data.members,
+      data.school,
+      schoolId,
+      updateMemberAccess,
+      logAudit,
+    ]
+  );
+
+  const changeOwnPassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<void> => {
+      if (!firebaseUser) throw new Error('Not authenticated');
+      if (newPassword.trim().length < 8 || newPassword.trim().length > 72) {
+        throw new Error(
+          language === 'bn'
+            ? 'নতুন পাসওয়ার্ড ৮ থেকে ৭২ অক্ষরের মধ্যে হতে হবে।'
+            : 'New password must be between 8 and 72 characters.'
+        );
+      }
+      try {
+        await changeCurrentUserPassword(currentPassword, newPassword.trim());
+        await logAudit('CHANGE_OWN_PASSWORD', 'Settings', 'User updated their own login password.');
+      } catch (err) {
+        throw new Error(mapCredentialAuthError(err, language));
+      }
+    },
+    [firebaseUser, language, logAudit]
   );
 
   const updateMemberPhoto = useCallback(
@@ -2164,6 +2506,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pushToast,
         dismissToast,
         signIn,
+        signInWithCredentials,
         signOut,
         seedDemoSchool,
         seeding,
@@ -2171,6 +2514,8 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updateRecord,
         deleteRecord,
         updateSchoolSettings,
+        createInstitutionUser,
+        changeOwnPassword,
         updateMemberAccess,
         updateMemberPhoto,
         createRoleInvite,

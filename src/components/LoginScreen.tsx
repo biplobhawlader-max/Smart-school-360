@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BellRing,
   Cloud,
+  Eye,
+  EyeOff,
   FileBarChart2,
   GraduationCap,
+  KeyRound,
   Moon,
   ShieldCheck,
   Sparkles,
@@ -15,7 +18,19 @@ import { ASSETS } from '../lib/seedData';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const LoginScreen: React.FC = () => {
-  const { signIn, authLoading, language, setLanguage, darkMode, toggleDarkMode } = useSchool();
+  const {
+    signIn,
+    signInWithCredentials,
+    authLoading,
+    authError,
+    language,
+    setLanguage,
+    darkMode,
+    toggleDarkMode,
+  } = useSchool();
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const highlights =
     language === 'bn'
@@ -125,18 +140,79 @@ export const LoginScreen: React.FC = () => {
 
           <div className="mt-8 glass-panel rounded-3xl p-6 max-w-md">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              {language === 'bn' ? 'সুরক্ষিত ক্লাউড প্রবেশ (Firebase Auth)' : 'Secure Cloud Sign-In (Firebase Auth)'}
+              {language === 'bn' ? 'সুরক্ষিত পোর্টাল লগইন' : 'Secure Portal Sign-In'}
             </h2>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
               {language === 'bn'
-                ? 'আপনার Google অ্যাকাউন্ট দিয়ে লগইন করে স্কুল ড্যাশবোর্ড ও রিয়েল-টাইম ডাটাবেস ব্যবহার করুন।'
-                : 'Sign in with Google to access your multi-tenant school workspace and cloud-synced Firestore records.'}
+                ? 'প্রতিষ্ঠানের দেওয়া ইউজারনেম ও পাসওয়ার্ড দিয়ে অথবা Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+                : 'Sign in with your school-issued Username & Password or continue with Google.'}
             </p>
+
+            {authError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 p-2.5 text-xs text-rose-800 dark:text-rose-200"
+              >
+                {authError}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await signInWithCredentials(identifier, password);
+              }}
+              className="mt-4 space-y-3"
+            >
+              <input
+                required
+                type="text"
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder={language === 'bn' ? 'ইউজারনেম বা ইমেইল' : 'Username or Email'}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-xs font-mono text-slate-900 dark:text-white"
+              />
+              <div className="relative">
+                <input
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={language === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-3.5 pr-10 py-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl btn-3d-orange disabled:opacity-60 px-5 py-2.5 text-sm font-semibold cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>{language === 'bn' ? 'লগইন করুন' : 'Sign In'}</span>
+              </button>
+            </form>
+
+            <div className="my-3.5 flex items-center gap-3 text-[11px] text-slate-400">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span>{language === 'bn' ? 'অথবা' : 'Or'}</span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+
             <button
               type="button"
               disabled={authLoading}
               onClick={() => void signIn()}
-              className="mt-5 w-full inline-flex items-center justify-center gap-3 rounded-xl btn-3d-orange disabled:opacity-60 px-5 py-3 text-sm font-semibold cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 px-5 py-2.5 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -156,7 +232,9 @@ export const LoginScreen: React.FC = () => {
                   d="M12.17 6.15c1.44 0 2.74.5 3.76 1.47l2.82-2.82C17.04 3.22 14.81 2.22 12.17 2.22A9.83 9.83 0 0 0 3.38 7.63l3.28 2.57c.78-2.32 2.95-4.05 5.51-4.05z"
                 />
               </svg>
-              <span>সাইন ইন করুন</span>
+              <span>
+                {language === 'bn' ? 'Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন' : 'Continue with Google'}
+              </span>
             </button>
             <div className="mt-4 flex items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
               <span className="inline-flex items-center gap-1.5">
