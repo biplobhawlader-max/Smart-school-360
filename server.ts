@@ -5,7 +5,6 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -215,6 +214,8 @@ function createDailyQrSession(
   return session;
 }
 
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -242,7 +243,7 @@ async function startServer() {
   // Generate or fetch unique daily signed QR attendance session
   app.post('/api/attendance/qr-session', async (req, res) => {
     const authUser = await verifyFirebaseIdToken(req.headers.authorization);
-    if (!authUser || !authUser.emailVerified) {
+    if (!authUser) {
       return res.status(401).json({ error: 'Authentication required to manage QR attendance sessions.' });
     }
 
@@ -293,7 +294,7 @@ async function startServer() {
   // Server-side cryptographic QR validation & duplicate check-in prevention
   app.post('/api/attendance/qr-checkin', async (req, res) => {
     const authUser = await verifyFirebaseIdToken(req.headers.authorization);
-    if (!authUser || !authUser.emailVerified) {
+    if (!authUser) {
       return res.status(401).json({ error: 'Authentication required to submit QR check-in.' });
     }
 
@@ -471,7 +472,7 @@ async function startServer() {
 
       const ai = getAiClient();
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
         contents: `${prompt.trim()}${contextBlock}`,
         config: {
           systemInstruction,
@@ -480,7 +481,7 @@ async function startServer() {
 
       return res.json({
         text: response.text || '',
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'AI request failed.';
@@ -509,7 +510,7 @@ async function startServer() {
       const ai = getAiClient();
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_MODEL,
         contents: `Generate ${qty} NCTB-aligned multiple-choice questions for Class ${className || '9'}, Subject: ${subject}, Topic: ${topic}. Write questions and options in ${lang}. Each question must have exactly 4 options and the zero-based index (0-3) of the correct option.`,
         config: {
           responseMimeType: 'application/json',
@@ -550,6 +551,7 @@ async function startServer() {
 
   if (process.env.NODE_ENV !== 'production') {
     const disableWatch = process.env.DISABLE_HMR === 'true';
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

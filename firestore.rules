@@ -12,12 +12,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerified() {
+    function isVerifiedEmail() {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isVerified() {
+      return isVerifiedEmail()
+        || (isSignedIn() && request.auth.token.firebase.sign_in_provider == 'password');
+    }
+
     function isBootstrapAdmin() {
-      return isVerified() && request.auth.token.email == 'biplobhawlader2025@gmail.com';
+      return isVerifiedEmail() && request.auth.token.email == 'biplobhawlader2025@gmail.com';
     }
 
     function isOwner(uid) {
@@ -112,7 +117,7 @@ service cloud.firestore {
     }
 
     function hasValidRoleInvite(schoolId, inviteId, targetRole) {
-      return isVerified()
+      return isVerifiedEmail()
         && request.auth.token.email is string
         && isValidId(inviteId)
         && exists(/databases/$(database)/documents/schools/$(schoolId)/role_invites/$(inviteId))
@@ -142,7 +147,7 @@ service cloud.firestore {
     // --- Validation Blueprints (Pillar 2) ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'schoolId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'schoolId', 'phone', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'schoolId', 'phone', 'username', 'authMethod', 'preferredLanguage', 'createdAt', 'updatedAt'])
         && data.uid == userId
         && isValidString(data.email, 3, 200)
         && isValidString(data.displayName, 1, 120)
@@ -150,6 +155,8 @@ service cloud.firestore {
         && isValidId(data.schoolId)
         && (!('photoURL' in data) || isValidString(data.photoURL, 0, 500))
         && (!('phone' in data) || isValidString(data.phone, 0, 30))
+        && (!('username' in data) || isValidString(data.username, 0, 60))
+        && (!('authMethod' in data) || data.authMethod in ['google', 'password'])
         && (!('preferredLanguage' in data) || data.preferredLanguage in ['bn', 'en']);
     }
 
@@ -206,11 +213,13 @@ service cloud.firestore {
 
     function isValidSchoolMember(data, schoolId, memberId) {
       return data.keys().hasAll(['uid', 'schoolId', 'ownerUid', 'linkedUserUids', 'name', 'email', 'role', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'schoolId', 'ownerUid', 'linkedUserUids', 'name', 'email', 'role', 'status', 'linkedStudentIds', 'inviteId', 'photoUrl', 'allowedModules', 'adminScope', 'managedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'schoolId', 'ownerUid', 'linkedUserUids', 'name', 'email', 'username', 'authMethod', 'role', 'status', 'linkedStudentIds', 'inviteId', 'photoUrl', 'allowedModules', 'adminScope', 'managedByUid', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && data.uid == memberId
         && isValidString(data.name, 1, 120)
         && isValidString(data.email, 3, 200)
+        && (!('username' in data) || isValidString(data.username, 0, 60))
+        && (!('authMethod' in data) || data.authMethod in ['google', 'password'])
         && data.role in ['super_admin', 'principal', 'vice_principal', 'admin', 'teacher', 'accountant', 'librarian', 'student', 'parent', 'hr_manager', 'transport_manager']
         && data.status in ['active', 'inactive']
         && (!('linkedStudentIds' in data) || isValidStringArray(data.linkedStudentIds, 20))
@@ -852,7 +861,7 @@ service cloud.firestore {
       allow delete: if isValidId(codeId) && isSchoolAdmin(existing().schoolId);
     }
 
-    // 1. Users (Strict PII Isolation: Owner or Bootstrap Admin only)
+    // 1. Users (Strict PII Isolation: Owner or Admin Provisioning only)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isBootstrapAdmin());
       allow list: if isBootstrapAdmin() || (isVerified() && existing().uid == request.auth.uid);
@@ -862,7 +871,9 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isBootstrapAdmin() ||
-          (isOwner(userId) && incoming().role in ['parent', 'student'])
+          (schoolExists(incoming().schoolId) && isSuperAdmin(incoming().schoolId)) ||
+          (schoolExists(incoming().schoolId) && isSchoolAdmin(incoming().schoolId) && !isAdminTierRole(incoming().role)) ||
+          (isVerifiedEmail() && isOwner(userId) && incoming().role in ['parent', 'student'])
         );
       allow update: if isVerified() && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
@@ -917,7 +928,8 @@ service cloud.firestore {
             isSuperAdmin(schoolId) ||
             (isSchoolAdmin(schoolId) && !isAdminTierRole(incoming().role)) ||
             (
-              isOwner(memberId)
+              isVerifiedEmail()
+              && isOwner(memberId)
               && incoming().ownerUid == request.auth.uid
               && incoming().status == 'active'
               && (
@@ -934,16 +946,17 @@ service cloud.firestore {
             (
               isSuperAdmin(schoolId)
               && (isBootstrapAdmin() || existing().email != 'biplobhawlader2025@gmail.com')
-              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'status', 'linkedStudentIds', 'photoUrl', 'allowedModules', 'adminScope', 'managedByUid', 'linkedUserUids', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'username', 'authMethod', 'role', 'status', 'linkedStudentIds', 'photoUrl', 'allowedModules', 'adminScope', 'managedByUid', 'linkedUserUids', 'updatedAt'])
             ) ||
             (
               isSchoolAdmin(schoolId)
               && !isAdminTierRole(existing().role)
               && !isAdminTierRole(incoming().role)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'status', 'linkedStudentIds', 'photoUrl', 'linkedUserUids', 'updatedAt'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'username', 'authMethod', 'role', 'status', 'linkedStudentIds', 'photoUrl', 'linkedUserUids', 'updatedAt'])
             ) ||
             (
-              isOwner(memberId)
+              isVerifiedEmail()
+              && isOwner(memberId)
               && existing().status == 'active'
               && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'linkedStudentIds', 'inviteId', 'photoUrl', 'allowedModules', 'adminScope', 'managedByUid', 'updatedAt'])
               && 'inviteId' in incoming()

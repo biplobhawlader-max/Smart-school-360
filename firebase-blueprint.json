@@ -15,6 +15,8 @@
         },
         "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "phone": { "type": "string", "maxLength": 30 },
+        "username": { "type": "string", "maxLength": 60 },
+        "authMethod": { "type": "string", "enum": ["google", "password"] },
         "preferredLanguage": { "type": "string", "enum": ["bn", "en"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -64,6 +66,8 @@
         "linkedUserUids": { "type": "array" },
         "name": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "maxLength": 200 },
+        "username": { "type": "string", "maxLength": 60 },
+        "authMethod": { "type": "string", "enum": ["google", "password"] },
         "role": {
           "type": "string",
           "enum": ["super_admin", "principal", "vice_principal", "admin", "teacher", "accountant", "librarian", "student", "parent", "hr_manager", "transport_manager"]

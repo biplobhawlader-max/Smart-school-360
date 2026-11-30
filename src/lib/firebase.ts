@@ -1,5 +1,17 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { deleteApp, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  getAuth,
+  GoogleAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updatePassword,
+  updateProfile,
+} from 'firebase/auth';
 import {
   doc,
   Firestore,
@@ -129,6 +141,59 @@ export function handleFirestoreError(
 
 export async function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);
+}
+
+export async function signInWithEmailPassword(loginEmail: string, password: string) {
+  return signInWithEmailAndPassword(auth, loginEmail, password);
+}
+
+/**
+ * Provisions a new Email/Password user account using a short-lived secondary Firebase App
+ * instance so the currently signed-in School Admin session is never interrupted.
+ */
+export async function provisionEmailPasswordAccount(
+  loginEmail: string,
+  password: string,
+  displayName: string
+): Promise<{ uid: string; email: string }> {
+  const secondaryAppName = `ss360-provision-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+  const secondaryAuth = getAuth(secondaryApp);
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, loginEmail, password);
+    if (displayName.trim()) {
+      try {
+        await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 120) });
+      } catch {
+        // Non-blocking profile display name update
+      }
+    }
+    const uid = cred.user.uid;
+    const email = cred.user.email || loginEmail;
+    await signOut(secondaryAuth);
+    return { uid, email };
+  } finally {
+    await deleteApp(secondaryApp).catch(() => {
+      // ignore teardown errors
+    });
+  }
+}
+
+export async function changeCurrentUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('No authenticated password user found.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, currentPassword);
+  await reauthenticateWithCredential(user, credential);
+  await updatePassword(user, newPassword);
+}
+
+export async function requestPasswordResetEmail(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email);
 }
 
 export async function logoutUser() {

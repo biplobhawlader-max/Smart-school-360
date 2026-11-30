@@ -168,6 +168,8 @@ export interface UserProfile {
   role: UserRole;
   schoolId: string;
   phone?: string;
+  username?: string;
+  authMethod?: 'google' | 'password';
   preferredLanguage?: Language;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -181,6 +183,8 @@ export interface SchoolMember {
   linkedUserUids: string[];
   name: string;
   email: string;
+  username?: string;
+  authMethod?: 'google' | 'password';
   role: UserRole;
   status: 'active' | 'inactive';
   linkedStudentIds?: string[];
