@@ -4,15 +4,16 @@ import {
   Camera,
   CheckCheck,
   Clock,
+  Fingerprint,
   MessageSquareWarning,
   Printer,
   QrCode,
-  Radio,
   ShieldCheck,
   Users,
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { AttendanceAlertCenter } from '../components/AttendanceAlertCenter';
+import { BiometricAttendancePanel } from '../components/BiometricAttendancePanel';
 import { CampusSecurityPanel } from '../components/CampusSecurityPanel';
 import { QrAttendanceModal } from '../components/QrAttendanceModal';
 import { QrAttendanceScanner } from '../components/QrAttendanceScanner';
@@ -29,7 +30,7 @@ function nowShortTime(): string {
 
 export const AttendanceModule: React.FC = () => {
   const { data, language, createRecord, updateRecord, logAudit, pushToast, effectiveRole } = useSchool();
-  const [tab, setTab] = useState<'students' | 'qr' | 'alerts' | 'security' | 'staff'>('students');
+  const [tab, setTab] = useState<'students' | 'qr' | 'biometric' | 'alerts' | 'security' | 'staff'>('students');
   const [selectedDate, setSelectedDate] = useState(getTodayISO());
   const [selectedClass, setSelectedClass] = useState('All');
   const [qrInput, setQrInput] = useState('');
@@ -265,6 +266,12 @@ export const AttendanceModule: React.FC = () => {
             {[
               { id: 'students', label: language === 'bn' ? 'শিক্ষার্থী হাজিরা' : 'Students', icon: Users },
               { id: 'qr', label: language === 'bn' ? 'QR গেট স্ক্যানার' : 'QR Scanner', icon: Camera },
+              {
+                id: 'biometric',
+                label: language === 'bn' ? 'ZKTeco / ফিঙ্গারপ্রিন্ট' : 'ZKTeco / Fingerprint',
+                icon: Fingerprint,
+                badge: data.biometricDevices.length,
+              },
               {
                 id: 'alerts',
                 label: language === 'bn' ? 'অনুপস্থিতি অ্যালার্ট' : 'Alerts',
@@ -578,26 +585,46 @@ export const AttendanceModule: React.FC = () => {
 
             <div className="glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6">
               <div className="flex items-center gap-2.5 text-indigo-700 dark:text-indigo-400">
-                <Radio className="w-5 h-5" />
+                <Fingerprint className="w-5 h-5" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {language === 'bn' ? 'RFID ও বায়োমেট্রিক ইন্টিগ্রেশন আর্কিটেকচার' : 'RFID Hardware Integration Architecture'}
+                  {language === 'bn' ? 'ZKTeco বায়োমেট্রিক ও RFID হাব' : 'ZKTeco Biometric & RFID Hub'}
                 </h3>
               </div>
               <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {language === 'bn'
-                  ? 'এই সিস্টেমটি ZKTeco / UHF RFID গেট রিডার ওয়েবহুকের জন্য প্রস্তুত। হার্ডওয়্যার ডিভাইস সংযুক্ত না থাকায় কোনো কাল্পনিক স্ক্যান দেখানো হচ্ছে না।'
-                  : 'Ready to connect ZKTeco or UHF RFID gate terminals via HTTPS webhook. No hardware device is currently paired.'}
+                  ? 'ZKTeco ফিঙ্গারপ্রিন্ট / ফেস / RFID টার্মিনাল যুক্ত করতে, ADMS ক্লাউড পুশ সেটআপ করতে অথবা USB লগ (.dat / .csv) আপলোড করতে ZKTeco / ফিঙ্গারপ্রিন্ট ট্যাবে যান।'
+                  : 'Pair ZKTeco terminals, configure ADMS cloud push, download the LAN bridge script, or upload USB .dat/.csv logs in the ZKTeco / Fingerprint tab.'}
               </p>
               <div className="mt-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 text-xs font-mono space-y-1.5 text-slate-600 dark:text-slate-300">
-                <p>Status: <span className="text-amber-600 dark:text-amber-400 font-semibold">Webhook Ready (Hardware Offline)</span></p>
-                <p>Payload Schema: &#123; schoolId, studentCode, timestamp, readerId &#125;</p>
+                <p>
+                  Registered Terminals:{' '}
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {data.biometricDevices.length}
+                  </span>
+                </p>
+                <p>Protocols: ZKTeco ADMS (/iclock/cdata), REST Webhook, USB .dat/.csv</p>
                 <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 pt-1">
                   <BellRing className="w-3.5 h-3.5" /> Auto-Guardian Absence Alert & Gate Pass Verification: Active
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setTab('biometric')}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg btn-3d-orange px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                <Fingerprint className="w-3.5 h-3.5" />
+                {language === 'bn' ? 'ZKTeco / ফিঙ্গারপ্রিন্ট হাব খুলুন' : 'Open ZKTeco / Fingerprint Hub'}
+              </button>
             </div>
           </div>
         </div>
+      )}
+
+      {tab === 'biometric' && (
+        <BiometricAttendancePanel
+          selectedDate={selectedDate}
+          attendanceMap={attendanceMap}
+        />
       )}
 
       {tab === 'alerts' && (

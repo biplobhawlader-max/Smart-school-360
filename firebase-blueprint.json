@@ -110,6 +110,7 @@
         "photoUrl": { "type": "string", "maxLength": 65000 },
         "status": { "type": "string", "enum": ["Active", "Inactive", "Graduated", "Transferred"] },
         "admissionDate": { "type": "string", "maxLength": 30 },
+        "biometricPin": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -140,6 +141,7 @@
         "performanceScore": { "type": "number" },
         "photoUrl": { "type": "string", "maxLength": 65000 },
         "status": { "type": "string", "enum": ["Active", "On Leave", "Resigned"] },
+        "biometricPin": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -204,9 +206,10 @@
         "className": { "type": "string", "maxLength": 50 },
         "section": { "type": "string", "maxLength": 30 },
         "status": { "type": "string", "enum": ["Present", "Absent", "Late", "Leave"] },
-        "method": { "type": "string", "enum": ["Manual", "QR", "RFID"] },
+        "method": { "type": "string", "enum": ["Manual", "QR", "RFID", "Fingerprint", "Biometric"] },
         "checkInTime": { "type": "string", "maxLength": 20 },
         "checkOutTime": { "type": "string", "maxLength": 20 },
+        "deviceId": { "type": "string", "maxLength": 64 },
         "remarks": { "type": "string", "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -885,6 +888,29 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["schoolId", "ownerUid", "linkedUserUids", "titleBn", "titleEn", "startDate", "allDay", "category", "colorTheme", "audience", "isHoliday", "showOnTv", "createdAt", "updatedAt"]
+    },
+    "BiometricDevice": {
+      "title": "BiometricDevice",
+      "description": "Registered ZKTeco fingerprint, face, or RFID attendance terminal configuration.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedUserUids": { "type": "array" },
+        "serialNumber": { "type": "string", "maxLength": 64 },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 120 },
+        "connectionMode": { "type": "string", "enum": ["ADMS_PUSH", "LAN_BRIDGE", "USB_CSV"] },
+        "localIp": { "type": "string", "maxLength": 64 },
+        "port": { "type": "integer" },
+        "lateCutoffTime": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "lastSyncAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "ownerUid", "linkedUserUids", "serialNumber", "deviceName", "connectionMode", "lateCutoffTime", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -921,6 +947,7 @@
     "/schools/{schoolId}/substitutions/{subId}": { "schema": { "$ref": "#/entities/SubstituteAssignment" }, "description": "Daily substitute/proxy teacher assignments for absent teachers." },
     "/schools/{schoolId}/student_diary/{entryId}": { "schema": { "$ref": "#/entities/StudentDiaryEntry" }, "description": "Daily class homework diary and student behavior/merit records." },
     "/schools/{schoolId}/quiz_attempts/{attemptId}": { "schema": { "$ref": "#/entities/QuizAttempt" }, "description": "Immutable online MCQ quiz attempts and auto-graded scores." },
-    "/schools/{schoolId}/academic_events/{eventId}": { "schema": { "$ref": "#/entities/AcademicEvent" }, "description": "Dynamic customizable academic calendar events and TV Mode visual broadcasts." }
+    "/schools/{schoolId}/academic_events/{eventId}": { "schema": { "$ref": "#/entities/AcademicEvent" }, "description": "Dynamic customizable academic calendar events and TV Mode visual broadcasts." },
+    "/schools/{schoolId}/biometric_devices/{deviceId}": { "schema": { "$ref": "#/entities/BiometricDevice" }, "description": "Registered ZKTeco fingerprint and RFID attendance terminals." }
   }
 }

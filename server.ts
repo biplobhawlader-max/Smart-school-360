@@ -18,6 +18,18 @@ const QR_SIGNING_SECRET =
     ? process.env.QR_ATTENDANCE_SECRET
     : crypto.randomBytes(32).toString('hex');
 
+const ENV_ZKTECO_SECRET = process.env.ZKTECO_WEBHOOK_SECRET?.trim() || '';
+const EPHEMERAL_ZKTECO_SECRET = crypto.randomBytes(18).toString('hex');
+const ACTIVE_ZKTECO_SECRET =
+  ENV_ZKTECO_SECRET.length >= 12 ? ENV_ZKTECO_SECRET : EPHEMERAL_ZKTECO_SECRET;
+
+function isValidBiometricKey(candidate: unknown): boolean {
+  if (typeof candidate !== 'string' || !candidate.trim()) return false;
+  const a = Buffer.from(candidate.trim(), 'utf8');
+  const b = Buffer.from(ACTIVE_ZKTECO_SECRET, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function getFirebaseProjectId(): string {
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
@@ -212,6 +224,127 @@ function createDailyQrSession(
   };
   activeQrSessions.set(`${schoolId}::${date}::${className}`, session);
   return session;
+}
+
+// --- ZKTeco ADMS / Biometric Attendance Buffer & Helpers ---
+interface BiometricPunchEvent {
+  punchId: string;
+  schoolId: string;
+  serialNumber: string;
+  pin: string;
+  timestamp: string;
+  date: string;
+  time24: string;
+  timeDisplay: string;
+  verifyMode: 'Fingerprint' | 'Face' | 'RFID' | 'Password' | 'Biometric';
+  punchState: 'check_in' | 'check_out' | 'auto';
+  source: 'adms' | 'webhook' | 'test';
+  receivedAt: string;
+}
+
+const biometricPunchBuffer = new Map<string, BiometricPunchEvent>();
+const biometricDeviceSchoolMap = new Map<string, string>();
+const biometricHeartbeats = new Map<string, { serialNumber: string; schoolId: string; lastSeenAt: string }>();
+const BIOMETRIC_MAX_BUFFER = 1000;
+const SAFE_PIN_RE = /^[a-zA-Z0-9_-]{1,40}$/;
+const SAFE_SN_RE = /^[a-zA-Z0-9_-]{2,64}$/;
+
+function parsePunchTimestamp(rawTs?: string): {
+  iso: string;
+  date: string;
+  time24: string;
+  timeDisplay: string;
+} {
+  const clean = typeof rawTs === 'string' ? rawTs.trim() : '';
+  const match = clean.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  let dateObj: Date;
+  if (match) {
+    const [, dPart, hh, mm, ss = '00'] = match;
+    const hNum = Number(hh);
+    const mNum = Number(mm);
+    const period = hNum >= 12 ? 'PM' : 'AM';
+    const h12 = hNum % 12 === 0 ? 12 : hNum % 12;
+    return {
+      iso: `${dPart}T${hh}:${mm}:${ss}`,
+      date: dPart,
+      time24: `${hh}:${mm}`,
+      timeDisplay: `${String(h12).padStart(2, '0')}:${mm} ${period}`,
+    };
+  }
+  const parsedMs = clean ? Date.parse(clean) : NaN;
+  dateObj = Number.isFinite(parsedMs) ? new Date(parsedMs) : new Date();
+  const yyyy = dateObj.getFullYear();
+  const mon = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const mm = String(dateObj.getMinutes()).padStart(2, '0');
+  const ss = String(dateObj.getSeconds()).padStart(2, '0');
+  const hNum = dateObj.getHours();
+  const period = hNum >= 12 ? 'PM' : 'AM';
+  const h12 = hNum % 12 === 0 ? 12 : hNum % 12;
+  return {
+    iso: `${yyyy}-${mon}-${day}T${hh}:${mm}:${ss}`,
+    date: `${yyyy}-${mon}-${day}`,
+    time24: `${hh}:${mm}`,
+    timeDisplay: `${String(h12).padStart(2, '0')}:${mm} ${period}`,
+  };
+}
+
+function mapZkVerifyMode(raw?: string | number): BiometricPunchEvent['verifyMode'] {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === '1' || val === 'fp' || val === 'fingerprint') return 'Fingerprint';
+  if (val === '15' || val === 'face') return 'Face';
+  if (val === '4' || val === 'rfid' || val === 'card') return 'RFID';
+  if (val === '3' || val === 'pwd' || val === 'password') return 'Password';
+  return 'Biometric';
+}
+
+function mapZkPunchState(raw?: string | number): BiometricPunchEvent['punchState'] {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === '0' || val === '4' || val === 'in' || val === 'check_in' || val === 'checkin') return 'check_in';
+  if (val === '1' || val === '5' || val === 'out' || val === 'check_out' || val === 'checkout') return 'check_out';
+  return 'auto';
+}
+
+function enqueueBiometricPunch(input: {
+  schoolId: string;
+  serialNumber: string;
+  pin: string;
+  timestamp?: string;
+  verifyMode?: string | number;
+  punchState?: string | number;
+  source: BiometricPunchEvent['source'];
+}): BiometricPunchEvent | null {
+  if (!SAFE_ID_RE.test(input.schoolId) || !SAFE_PIN_RE.test(input.pin)) {
+    return null;
+  }
+  const sn = SAFE_SN_RE.test(input.serialNumber) ? input.serialNumber : 'ZK-TERMINAL';
+  const parsed = parsePunchTimestamp(input.timestamp);
+  const dedupKey = `${input.schoolId}::${sn}::${input.pin}::${parsed.iso}`;
+  const existing = biometricPunchBuffer.get(dedupKey);
+  if (existing) return existing;
+
+  if (biometricPunchBuffer.size >= BIOMETRIC_MAX_BUFFER) {
+    const oldestKey = biometricPunchBuffer.keys().next().value;
+    if (oldestKey) biometricPunchBuffer.delete(oldestKey);
+  }
+
+  const evt: BiometricPunchEvent = {
+    punchId: `bio_${crypto.randomBytes(6).toString('hex')}`,
+    schoolId: input.schoolId,
+    serialNumber: sn,
+    pin: input.pin.trim(),
+    timestamp: parsed.iso,
+    date: parsed.date,
+    time24: parsed.time24,
+    timeDisplay: parsed.timeDisplay,
+    verifyMode: mapZkVerifyMode(input.verifyMode),
+    punchState: mapZkPunchState(input.punchState),
+    source: input.source,
+    receivedAt: new Date().toISOString(),
+  };
+  biometricPunchBuffer.set(dedupKey, evt);
+  return evt;
 }
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
@@ -434,6 +567,305 @@ async function startServer() {
       receipt,
     });
   });
+
+  // --- ZKTeco ADMS / iClock Cloud Push & Biometric Sync APIs ---
+
+  // 1. Authenticated Biometric Config & Pairing Info (Admin / Staff)
+  app.get('/api/attendance/biometric-config', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Authentication required to inspect biometric configuration.' });
+    }
+    const schoolId = typeof req.query.schoolId === 'string' ? req.query.schoolId.trim() : '';
+    if (!schoolId || !SAFE_ID_RE.test(schoolId)) {
+      return res.status(400).json({ error: 'Valid schoolId is required.' });
+    }
+
+    const bufferedCount = Array.from(biometricPunchBuffer.values()).filter(
+      (p) => p.schoolId === schoolId
+    ).length;
+    const heartbeats = Array.from(biometricHeartbeats.values()).filter(
+      (h) => h.schoolId === schoolId
+    );
+
+    return res.json({
+      secretConfigured: ENV_ZKTECO_SECRET.length >= 12,
+      secretHint:
+        ENV_ZKTECO_SECRET.length >= 12
+          ? `****${ENV_ZKTECO_SECRET.slice(-4)}`
+          : null,
+      previewPairingKey: ENV_ZKTECO_SECRET.length >= 12 ? null : EPHEMERAL_ZKTECO_SECRET,
+      bufferedCount,
+      heartbeats,
+    });
+  });
+
+  // 2. Register active ZKTeco device serial numbers -> schoolId mapping
+  app.post('/api/attendance/biometric-registry', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Authentication required to register biometric devices.' });
+    }
+    const { schoolId, serialNumbers } = req.body as {
+      schoolId?: string;
+      serialNumbers?: string[];
+    };
+    if (!schoolId || !SAFE_ID_RE.test(schoolId)) {
+      return res.status(400).json({ error: 'Invalid schoolId.' });
+    }
+    if (!Array.isArray(serialNumbers)) {
+      return res.status(400).json({ error: 'serialNumbers array is required.' });
+    }
+    let registered = 0;
+    for (const rawSn of serialNumbers.slice(0, 50)) {
+      if (typeof rawSn === 'string' && SAFE_SN_RE.test(rawSn.trim())) {
+        biometricDeviceSchoolMap.set(rawSn.trim(), schoolId);
+        registered += 1;
+      }
+    }
+    return res.json({ ok: true, registered });
+  });
+
+  // 3. Fetch buffered biometric punches waiting to be committed to Firestore
+  app.get('/api/attendance/biometric-punches', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Authentication required to read biometric punches.' });
+    }
+    const schoolId = typeof req.query.schoolId === 'string' ? req.query.schoolId.trim() : '';
+    if (!schoolId || !SAFE_ID_RE.test(schoolId)) {
+      return res.status(400).json({ error: 'Valid schoolId is required.' });
+    }
+    const punches = Array.from(biometricPunchBuffer.values())
+      .filter((p) => p.schoolId === schoolId)
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+    return res.json({ punches });
+  });
+
+  // 4. Acknowledge & clear synced biometric punches after Firestore commit
+  app.post('/api/attendance/biometric-ack', async (req, res) => {
+    const authUser = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authUser) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    const { schoolId, punchIds } = req.body as {
+      schoolId?: string;
+      punchIds?: string[];
+    };
+    if (!schoolId || !SAFE_ID_RE.test(schoolId) || !Array.isArray(punchIds)) {
+      return res.status(400).json({ error: 'Invalid schoolId or punchIds.' });
+    }
+    const idSet = new Set(punchIds.filter((id) => typeof id === 'string'));
+    let removed = 0;
+    for (const [key, evt] of biometricPunchBuffer.entries()) {
+      if (evt.schoolId === schoolId && idSet.has(evt.punchId)) {
+        biometricPunchBuffer.delete(key);
+        removed += 1;
+      }
+    }
+    return res.json({ ok: true, removed });
+  });
+
+  // 5. JSON Webhook for Local LAN Bridge Agent (node-zklib / pyzk) or Authenticated Admin Test Punch
+  app.post('/api/attendance/biometric-push', async (req, res) => {
+    const headerKey = typeof req.headers['x-biometric-key'] === 'string' ? req.headers['x-biometric-key'] : undefined;
+    const queryKey = typeof req.query.token === 'string' ? req.query.token : undefined;
+    const hasDeviceKey = isValidBiometricKey(headerKey || queryKey);
+    const authUser = hasDeviceKey ? null : await verifyFirebaseIdToken(req.headers.authorization);
+
+    if (!hasDeviceKey && !authUser) {
+      return res.status(401).json({
+        error: 'Unauthorized: valid X-Biometric-Key or Firebase Bearer token required.',
+      });
+    }
+
+    const body = req.body as {
+      schoolId?: string;
+      serialNumber?: string;
+      pin?: string;
+      timestamp?: string;
+      verifyMode?: string | number;
+      punchState?: string | number;
+      source?: 'webhook' | 'test';
+      punches?: Array<{
+        pin?: string;
+        timestamp?: string;
+        verifyMode?: string | number;
+        punchState?: string | number;
+      }>;
+    };
+
+    const serialNumber = typeof body.serialNumber === 'string' && SAFE_SN_RE.test(body.serialNumber.trim())
+      ? body.serialNumber.trim()
+      : 'ZK-BRIDGE-01';
+    const resolvedSchoolId =
+      (typeof body.schoolId === 'string' && SAFE_ID_RE.test(body.schoolId.trim()) ? body.schoolId.trim() : '') ||
+      biometricDeviceSchoolMap.get(serialNumber) ||
+      '';
+
+    if (!resolvedSchoolId) {
+      return res.status(400).json({ error: 'Valid schoolId (or registered serialNumber) is required.' });
+    }
+
+    const source: BiometricPunchEvent['source'] = authUser && body.source === 'test' ? 'test' : 'webhook';
+    const rawList = Array.isArray(body.punches)
+      ? body.punches.slice(0, 200)
+      : body.pin
+      ? [
+          {
+            pin: body.pin,
+            timestamp: body.timestamp,
+            verifyMode: body.verifyMode,
+            punchState: body.punchState,
+          },
+        ]
+      : [];
+
+    if (rawList.length === 0) {
+      return res.status(400).json({ error: 'At least one biometric punch (pin) is required.' });
+    }
+
+    const accepted: BiometricPunchEvent[] = [];
+    for (const item of rawList) {
+      if (!item || typeof item.pin !== 'string') continue;
+      const evt = enqueueBiometricPunch({
+        schoolId: resolvedSchoolId,
+        serialNumber,
+        pin: item.pin,
+        timestamp: item.timestamp,
+        verifyMode: item.verifyMode ?? '1',
+        punchState: item.punchState ?? 'auto',
+        source,
+      });
+      if (evt) accepted.push(evt);
+    }
+
+    biometricHeartbeats.set(`${resolvedSchoolId}::${serialNumber}`, {
+      serialNumber,
+      schoolId: resolvedSchoolId,
+      lastSeenAt: new Date().toISOString(),
+    });
+
+    return res.json({
+      ok: true,
+      acceptedCount: accepted.length,
+      punches: accepted,
+    });
+  });
+
+  // 6. Native ZKTeco ADMS / iClock Cloud Push Protocol Handlers
+  const admsTextParser = express.text({ type: '*/*', limit: '1mb' });
+
+  const handleAdmsHandshake = (req: express.Request, res: express.Response) => {
+    const keyCandidate =
+      (typeof req.params.ingestKey === 'string' ? req.params.ingestKey : undefined) ||
+      (typeof req.query.token === 'string' ? req.query.token : undefined) ||
+      (typeof req.headers['x-biometric-key'] === 'string' ? req.headers['x-biometric-key'] : undefined);
+
+    if (!isValidBiometricKey(keyCandidate)) {
+      return res.status(401).type('text/plain').send('ERR: UNAUTHORIZED');
+    }
+
+    const sn = typeof req.query.SN === 'string' && SAFE_SN_RE.test(req.query.SN.trim()) ? req.query.SN.trim() : 'ZK-ADMS';
+    const querySchoolId = typeof req.query.schoolId === 'string' && SAFE_ID_RE.test(req.query.schoolId.trim())
+      ? req.query.schoolId.trim()
+      : '';
+    const mappedSchoolId = querySchoolId || biometricDeviceSchoolMap.get(sn) || '';
+    if (mappedSchoolId) {
+      biometricHeartbeats.set(`${mappedSchoolId}::${sn}`, {
+        serialNumber: sn,
+        schoolId: mappedSchoolId,
+        lastSeenAt: new Date().toISOString(),
+      });
+    }
+
+    return res
+      .type('text/plain')
+      .send(
+        `GET OPTION FROM: ${sn}\nATTLOGStamp=0\nOPERLOGStamp=0\nATTPHOTOStamp=None\nErrorDelay=30\nDelay=10\nTransTimes=00:00;14:05\nTransInterval=1\nTransFlag=1111111111\nRealtime=1\nEncrypt=0\n`
+      );
+  };
+
+  const handleAdmsPush = (req: express.Request, res: express.Response) => {
+    const keyCandidate =
+      (typeof req.params.ingestKey === 'string' ? req.params.ingestKey : undefined) ||
+      (typeof req.query.token === 'string' ? req.query.token : undefined) ||
+      (typeof req.headers['x-biometric-key'] === 'string' ? req.headers['x-biometric-key'] : undefined);
+
+    if (!isValidBiometricKey(keyCandidate)) {
+      return res.status(401).type('text/plain').send('ERR: UNAUTHORIZED');
+    }
+
+    const sn = typeof req.query.SN === 'string' && SAFE_SN_RE.test(req.query.SN.trim()) ? req.query.SN.trim() : 'ZK-ADMS';
+    const table = typeof req.query.table === 'string' ? req.query.table.toUpperCase() : 'ATTLOG';
+    const querySchoolId = typeof req.query.schoolId === 'string' && SAFE_ID_RE.test(req.query.schoolId.trim())
+      ? req.query.schoolId.trim()
+      : '';
+    const schoolId = querySchoolId || biometricDeviceSchoolMap.get(sn) || '';
+
+    if (!schoolId) {
+      return res.status(400).type('text/plain').send('ERR: UNREGISTERED_DEVICE_SN');
+    }
+
+    biometricHeartbeats.set(`${schoolId}::${sn}`, {
+      serialNumber: sn,
+      schoolId,
+      lastSeenAt: new Date().toISOString(),
+    });
+
+    if (table !== 'ATTLOG') {
+      return res.type('text/plain').send('OK');
+    }
+
+    const rawBody = typeof req.body === 'string' ? req.body : '';
+    const lines = rawBody.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 500);
+    let count = 0;
+
+    for (const line of lines) {
+      // Standard ZKTeco ATTLOG line: PIN\tYYYY-MM-DD HH:MM:SS\tStatus\tVerify\tWorkCode...
+      const cols = line.split('\t');
+      if (cols.length < 2) continue;
+      const pin = cols[0].trim();
+      const timestamp = cols[1].trim();
+      const punchState = cols[2]?.trim() || '0';
+      const verifyMode = cols[3]?.trim() || '1';
+      const evt = enqueueBiometricPunch({
+        schoolId,
+        serialNumber: sn,
+        pin,
+        timestamp,
+        punchState,
+        verifyMode,
+        source: 'adms',
+      });
+      if (evt) count += 1;
+    }
+
+    return res.type('text/plain').send(`OK: ${count}`);
+  };
+
+  const handleAdmsGetRequest = (req: express.Request, res: express.Response) => {
+    const keyCandidate =
+      (typeof req.params.ingestKey === 'string' ? req.params.ingestKey : undefined) ||
+      (typeof req.query.token === 'string' ? req.query.token : undefined) ||
+      (typeof req.headers['x-biometric-key'] === 'string' ? req.headers['x-biometric-key'] : undefined);
+
+    if (!isValidBiometricKey(keyCandidate)) {
+      return res.status(401).type('text/plain').send('ERR: UNAUTHORIZED');
+    }
+    return res.type('text/plain').send('OK');
+  };
+
+  app.get('/iclock/cdata', handleAdmsHandshake);
+  app.post('/iclock/cdata', admsTextParser, handleAdmsPush);
+  app.get('/iclock/getrequest', handleAdmsGetRequest);
+  app.post('/iclock/devicecmd', admsTextParser, handleAdmsGetRequest);
+
+  app.get('/api/zkteco/:ingestKey/iclock/cdata', handleAdmsHandshake);
+  app.post('/api/zkteco/:ingestKey/iclock/cdata', admsTextParser, handleAdmsPush);
+  app.get('/api/zkteco/:ingestKey/iclock/getrequest', handleAdmsGetRequest);
+  app.post('/api/zkteco/:ingestKey/iclock/devicecmd', admsTextParser, handleAdmsGetRequest);
 
   // Role-aware Gemini AI Assistant Endpoint
   app.post('/api/ai/assistant', async (req, res) => {

@@ -239,6 +239,7 @@ export interface Student {
   photoUrl?: string;
   status: 'Active' | 'Inactive' | 'Graduated' | 'Transferred';
   admissionDate?: string;
+  biometricPin?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -265,6 +266,7 @@ export interface StaffMember {
   performanceScore?: number;
   photoUrl?: string;
   status: 'Active' | 'On Leave' | 'Resigned';
+  biometricPin?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -317,10 +319,30 @@ export interface AttendanceRecord {
   className?: string;
   section?: string;
   status: 'Present' | 'Absent' | 'Late' | 'Leave';
-  method: 'Manual' | 'QR' | 'RFID';
+  method: 'Manual' | 'QR' | 'RFID' | 'Fingerprint' | 'Biometric';
   checkInTime?: string;
   checkOutTime?: string;
+  deviceId?: string;
   remarks?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BiometricDevice {
+  id: string;
+  schoolId: string;
+  ownerUid: string;
+  linkedUserUids: string[];
+  serialNumber: string;
+  deviceName: string;
+  model?: string;
+  location?: string;
+  connectionMode: 'ADMS_PUSH' | 'LAN_BRIDGE' | 'USB_CSV';
+  localIp?: string;
+  port?: number;
+  lateCutoffTime: string;
+  status: 'Active' | 'Inactive';
+  lastSyncAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -981,6 +1003,7 @@ export interface SchoolDataState {
   substitutions: SubstituteAssignment[];
   studentDiary: StudentDiaryEntry[];
   attendance: AttendanceRecord[];
+  biometricDevices: BiometricDevice[];
   visitors: VisitorLog[];
   gatePasses: GatePass[];
   certificates: IssuedCertificate[];

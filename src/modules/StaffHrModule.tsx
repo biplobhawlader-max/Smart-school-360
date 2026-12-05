@@ -39,6 +39,7 @@ export const StaffHrModule: React.FC = () => {
     baseSalary: 32000,
     photoUrl: '',
     status: 'Active' as StaffMember['status'],
+    biometricPin: '',
   });
 
   const [leaveForm, setLeaveForm] = useState({
@@ -68,6 +69,7 @@ export const StaffHrModule: React.FC = () => {
       baseSalary: 32000,
       photoUrl: '',
       status: 'Active',
+      biometricPin: '',
     });
     setStaffModal(true);
   };
@@ -89,6 +91,7 @@ export const StaffHrModule: React.FC = () => {
       baseSalary: emp.baseSalary,
       photoUrl: emp.photoUrl || '',
       status: emp.status,
+      biometricPin: emp.biometricPin || '',
     });
     setStaffModal(true);
   };
@@ -111,6 +114,7 @@ export const StaffHrModule: React.FC = () => {
         baseSalary: Math.max(0, Number(staffForm.baseSalary) || 0),
         photoUrl: staffForm.photoUrl.trim().slice(0, 65000),
         status: staffForm.status,
+        biometricPin: staffForm.biometricPin.trim().slice(0, 40),
       };
       if (editingStaffId) {
         await updateRecord('staff', editingStaffId, payload);
@@ -554,6 +558,12 @@ export const StaffHrModule: React.FC = () => {
                   {language === 'bn' ? 'মূল বেতন (টাকা)' : 'Base Salary (BDT)'}
                 </label>
                 <input required type="number" min={0} placeholder="Base Salary (BDT)" value={staffForm.baseSalary} onChange={(e) => setStaffForm({ ...staffForm, baseSalary: Number(e.target.value) })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                  {language === 'bn' ? 'ZKTeco ফিঙ্গারপ্রিন্ট PIN (ঐচ্ছিক)' : 'ZKTeco Fingerprint PIN (Optional)'}
+                </label>
+                <input placeholder="e.g. 101 or EMP-2026-001" value={staffForm.biometricPin} onChange={(e) => setStaffForm({ ...staffForm, biometricPin: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono" />
               </div>
               <div className="sm:col-span-2 flex justify-end gap-2 pt-3">
                 <button type="button" onClick={() => setStaffModal(false)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-semibold cursor-pointer">

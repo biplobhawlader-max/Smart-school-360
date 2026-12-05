@@ -44,6 +44,7 @@ const emptyStudentForm = {
   photoUrl: '',
   status: 'Active' as Student['status'],
   admissionDate: getTodayISO(),
+  biometricPin: '',
 };
 
 export const StudentsModule: React.FC = () => {
@@ -108,6 +109,7 @@ export const StudentsModule: React.FC = () => {
       photoUrl: st.photoUrl || '',
       status: st.status,
       admissionDate: st.admissionDate || getTodayISO(),
+      biometricPin: st.biometricPin || '',
     });
     setModalOpen(true);
   };
@@ -147,6 +149,7 @@ export const StudentsModule: React.FC = () => {
         photoUrl: form.photoUrl.trim().slice(0, 65000),
         status: form.status,
         admissionDate: form.admissionDate.slice(0, 30),
+        biometricPin: form.biometricPin.trim().slice(0, 40),
       };
 
       if (editingId) {
@@ -500,10 +503,11 @@ export const StudentsModule: React.FC = () => {
                 </select>
               </Field>
               <div className="sm:col-span-2">
-                <Field label={language === 'bn' ? 'ঠিকানা ও পূর্ববর্তী বিদ্যালয়' : 'Address & Previous School'}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Field label={language === 'bn' ? 'ঠিকানা, পূর্ববর্তী বিদ্যালয় ও ফিঙ্গারপ্রিন্ট PIN' : 'Address, Previous School & Biometric PIN'}>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="input-std" placeholder={language === 'bn' ? 'বর্তমান ঠিকানা' : 'Address'} />
                     <input value={form.previousSchool} onChange={(e) => setForm({ ...form, previousSchool: e.target.value })} className="input-std" placeholder={language === 'bn' ? 'পূর্ববর্তী বিদ্যালয়' : 'Previous School'} />
+                    <input value={form.biometricPin} onChange={(e) => setForm({ ...form, biometricPin: e.target.value })} className="input-std font-mono" placeholder={language === 'bn' ? 'ZKTeco PIN (ঐচ্ছিক)' : 'ZKTeco PIN (Optional)'} />
                   </div>
                 </Field>
               </div>

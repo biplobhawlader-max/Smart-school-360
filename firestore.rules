@@ -248,7 +248,7 @@ service cloud.firestore {
 
     function isValidStudent(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll', 'guardianName', 'guardianPhone', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll', 'gender', 'dob', 'bloodGroup', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll', 'gender', 'dob', 'bloodGroup', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'biometricPin', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.studentCode, 2, 40)
         && isValidString(data.nameBn, 1, 120)
@@ -267,12 +267,13 @@ service cloud.firestore {
         && (!('address' in data) || isValidString(data.address, 0, 250))
         && (!('previousSchool' in data) || isValidString(data.previousSchool, 0, 150))
         && (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl))
-        && (!('admissionDate' in data) || isValidString(data.admissionDate, 0, 30));
+        && (!('admissionDate' in data) || isValidString(data.admissionDate, 0, 30))
+        && (!('biometricPin' in data) || isValidString(data.biometricPin, 0, 40));
     }
 
     function isValidStaff(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'department', 'designation', 'baseSalary', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'biometricPin', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.employeeCode, 2, 40)
         && isValidString(data.nameBn, 1, 120)
@@ -290,7 +291,8 @@ service cloud.firestore {
         && (!('joiningDate' in data) || isValidString(data.joiningDate, 0, 30))
         && (!('assignedClasses' in data) || isValidStringArray(data.assignedClasses, 20))
         && (!('performanceScore' in data) || (data.performanceScore is number && data.performanceScore >= 0 && data.performanceScore <= 100))
-        && (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl));
+        && (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl))
+        && (!('biometricPin' in data) || isValidString(data.biometricPin, 0, 40));
     }
 
     function isValidAcademicSubject(data, schoolId) {
@@ -338,19 +340,20 @@ service cloud.firestore {
 
     function isValidAttendance(data, schoolId) {
       return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'date', 'targetType', 'targetId', 'targetName', 'status', 'method', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'date', 'targetType', 'targetId', 'targetCode', 'targetName', 'className', 'section', 'status', 'method', 'checkInTime', 'checkOutTime', 'remarks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'date', 'targetType', 'targetId', 'targetCode', 'targetName', 'className', 'section', 'status', 'method', 'checkInTime', 'checkOutTime', 'deviceId', 'remarks', 'createdAt', 'updatedAt'])
         && hasBaseTenantFields(data, schoolId)
         && isValidString(data.date, 8, 20)
         && data.targetType in ['student', 'staff']
         && isValidString(data.targetId, 1, 128)
         && isValidString(data.targetName, 1, 120)
         && data.status in ['Present', 'Absent', 'Late', 'Leave']
-        && data.method in ['Manual', 'QR', 'RFID']
+        && data.method in ['Manual', 'QR', 'RFID', 'Fingerprint', 'Biometric']
         && (!('targetCode' in data) || isValidString(data.targetCode, 0, 40))
         && (!('className' in data) || isValidString(data.className, 0, 50))
         && (!('section' in data) || isValidString(data.section, 0, 30))
         && (!('checkInTime' in data) || isValidString(data.checkInTime, 0, 20))
         && (!('checkOutTime' in data) || isValidString(data.checkOutTime, 0, 20))
+        && (!('deviceId' in data) || isValidString(data.deviceId, 0, 64))
         && (!('remarks' in data) || isValidString(data.remarks, 0, 200));
     }
 
@@ -817,6 +820,22 @@ service cloud.firestore {
         && (!('metaSummary' in data) || isValidString(data.metaSummary, 0, 240));
     }
 
+    function isValidBiometricDevice(data, schoolId) {
+      return data.keys().hasAll(['schoolId', 'ownerUid', 'linkedUserUids', 'serialNumber', 'deviceName', 'connectionMode', 'lateCutoffTime', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schoolId', 'ownerUid', 'linkedUserUids', 'serialNumber', 'deviceName', 'model', 'location', 'connectionMode', 'localIp', 'port', 'lateCutoffTime', 'status', 'lastSyncAt', 'createdAt', 'updatedAt'])
+        && hasBaseTenantFields(data, schoolId)
+        && isValidString(data.serialNumber, 2, 64)
+        && isValidString(data.deviceName, 2, 120)
+        && data.connectionMode in ['ADMS_PUSH', 'LAN_BRIDGE', 'USB_CSV']
+        && isValidString(data.lateCutoffTime, 4, 10)
+        && data.status in ['Active', 'Inactive']
+        && (!('model' in data) || isValidString(data.model, 0, 80))
+        && (!('location' in data) || isValidString(data.location, 0, 120))
+        && (!('localIp' in data) || isValidString(data.localIp, 0, 64))
+        && (!('port' in data) || (data.port is int && data.port >= 1 && data.port <= 65535))
+        && (!('lastSyncAt' in data) || isValidString(data.lastSyncAt, 0, 40));
+    }
+
     // --- Collection Rules ---
 
     // Connection test document (read-only ping for startup check)
@@ -984,8 +1003,8 @@ service cloud.firestore {
           && isValidStudent(incoming(), schoolId)
           && immutableTenantFields()
           && (
-            (isSchoolAdmin(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll', 'gender', 'dob', 'bloodGroup', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'linkedUserUids', 'updatedAt'])) ||
-            (isSchoolStaff(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['section', 'roll', 'status', 'updatedAt']))
+            (isSchoolAdmin(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll', 'gender', 'dob', 'bloodGroup', 'guardianName', 'guardianPhone', 'guardianRelation', 'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'biometricPin', 'linkedUserUids', 'updatedAt'])) ||
+            (isSchoolStaff(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['section', 'roll', 'status', 'biometricPin', 'updatedAt']))
           );
         allow delete: if isValidId(schoolId) && isValidId(studentId) && isSchoolAdmin(schoolId);
       }
@@ -1005,7 +1024,7 @@ service cloud.firestore {
           && isValidStaff(incoming(), schoolId)
           && immutableTenantFields()
           && (isSchoolAdmin(schoolId) || (isSchoolMember(schoolId) && schoolRole(schoolId) == 'hr_manager'))
-          && incoming().diff(existing()).affectedKeys().hasOnly(['employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'linkedUserUids', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation', 'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'dob', 'joiningDate', 'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'biometricPin', 'linkedUserUids', 'updatedAt']);
         allow delete: if isValidId(schoolId) && isValidId(staffId) && isSchoolAdmin(schoolId);
       }
 
@@ -1061,7 +1080,7 @@ service cloud.firestore {
           && isValidAttendance(incoming(), schoolId)
           && immutableTenantFields()
           && isSchoolStaff(schoolId)
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'method', 'checkInTime', 'checkOutTime', 'remarks', 'linkedUserUids', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'method', 'checkInTime', 'checkOutTime', 'deviceId', 'remarks', 'linkedUserUids', 'updatedAt']);
         allow delete: if isValidId(schoolId) && isValidId(attendanceId) && isSchoolAdmin(schoolId);
       }
 
@@ -1597,6 +1616,26 @@ service cloud.firestore {
           && isSchoolStaff(schoolId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'description', 'startDate', 'endDate', 'startTime', 'endTime', 'allDay', 'category', 'customCategoryLabel', 'colorTheme', 'visualPreset', 'bannerImageUrl', 'location', 'audience', 'isHoliday', 'showOnTv', 'tvSpotlight', 'linkedUserUids', 'updatedAt']);
         allow delete: if isValidId(schoolId) && isValidId(eventId) && (isSchoolAdmin(schoolId) || (isSchoolStaff(schoolId) && existing().ownerUid == request.auth.uid));
+      }
+
+      // 33. ZKTeco & Biometric Attendance Terminals
+      match /biometric_devices/{deviceId} {
+        allow get: if isValidId(schoolId) && isValidId(deviceId) && isSchoolStaff(schoolId);
+        allow list: if canListTenantDoc();
+        allow create: if isVerified() && isValidId(schoolId) && isValidId(deviceId)
+          && isValidBiometricDevice(incoming(), schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && schoolExists(schoolId) && isSchoolAdmin(schoolId);
+        allow update: if isVerified() && isValidId(schoolId) && isValidId(deviceId)
+          && isValidBiometricDevice(incoming(), schoolId)
+          && immutableTenantFields()
+          && (
+            (isSchoolAdmin(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['serialNumber', 'deviceName', 'model', 'location', 'connectionMode', 'localIp', 'port', 'lateCutoffTime', 'status', 'lastSyncAt', 'linkedUserUids', 'updatedAt'])) ||
+            (isSchoolStaff(schoolId) && incoming().diff(existing()).affectedKeys().hasOnly(['lastSyncAt', 'updatedAt']))
+          );
+        allow delete: if isValidId(schoolId) && isValidId(deviceId) && isSchoolAdmin(schoolId);
       }
     }
   }

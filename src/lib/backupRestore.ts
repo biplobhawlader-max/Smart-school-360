@@ -45,7 +45,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionSpec[] = [
     updateAllowlist: [
       'studentCode', 'nameBn', 'nameEn', 'className', 'section', 'group', 'roll',
       'gender', 'dob', 'bloodGroup', 'guardianName', 'guardianPhone', 'guardianRelation',
-      'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'linkedUserUids',
+      'address', 'previousSchool', 'photoUrl', 'status', 'admissionDate', 'biometricPin', 'linkedUserUids',
     ],
   },
   {
@@ -57,7 +57,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionSpec[] = [
     updateAllowlist: [
       'employeeCode', 'nameBn', 'nameEn', 'role', 'department', 'designation',
       'qualification', 'experienceYears', 'phone', 'email', 'baseSalary', 'joiningDate',
-      'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'linkedUserUids',
+      'assignedClasses', 'performanceScore', 'photoUrl', 'status', 'biometricPin', 'linkedUserUids',
     ],
   },
   {
@@ -135,7 +135,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionSpec[] = [
     labelEn: 'Attendance',
     category: 'academic',
     updateAllowlist: [
-      'status', 'method', 'checkInTime', 'checkOutTime', 'remarks', 'linkedUserUids',
+      'status', 'method', 'checkInTime', 'checkOutTime', 'deviceId', 'remarks', 'linkedUserUids',
     ],
   },
   {
@@ -332,6 +332,18 @@ export const BACKUP_COLLECTIONS: BackupCollectionSpec[] = [
     updateAllowlist: [
       'guardianName', 'guardianPhone', 'relation', 'reason', 'exitTime',
       'expectedReturnTime', 'actualReturnTime', 'authorizedBy', 'status', 'remarks', 'linkedUserUids',
+    ],
+  },
+  {
+    key: 'biometric_devices',
+    stateKey: 'biometricDevices',
+    legacyKeys: ['biometricDevices'],
+    labelBn: 'ZKTeco বায়োমেট্রিক ডিভাইস',
+    labelEn: 'Biometric Devices',
+    category: 'operations',
+    updateAllowlist: [
+      'serialNumber', 'deviceName', 'model', 'location', 'connectionMode',
+      'localIp', 'port', 'lateCutoffTime', 'status', 'lastSyncAt', 'linkedUserUids',
     ],
   },
   {

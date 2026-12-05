@@ -74,6 +74,7 @@ import {
   AdmissionApplication,
   AttendanceRecord,
   AuditLog,
+  BiometricDevice,
   BookTransaction,
   BrandThemePreset,
   CampusMetricsSummary,
@@ -260,6 +261,7 @@ const initialData: SchoolDataState = {
   substitutions: [],
   studentDiary: [],
   attendance: [],
+  biometricDevices: [],
   visitors: [],
   gatePasses: [],
   certificates: [],
@@ -305,30 +307,30 @@ const SHARED_READ_COLLECTIONS = [
 const ROLE_COLLECTION_GRANTS: Record<UserRole, string[]> = {
   super_admin: [
     'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
-    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
+    'attendance', 'biometric_devices', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   principal: [
     'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
-    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
+    'attendance', 'biometric_devices', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   vice_principal: [
     'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
-    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
+    'attendance', 'biometric_devices', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   admin: [
     'members', 'role_invites', 'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary',
-    'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
+    'attendance', 'biometric_devices', 'visitors', 'gate_passes', 'certificates', 'admissions', 'exams', 'marks', 'fees', 'expenses', 'notices', 'messages', 'lms_resources', 'quiz_attempts',
     'library_books', 'book_transactions', 'transport', 'inventory', 'payroll', 'leaves',
   ],
   teacher: [
-    'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary', 'attendance', 'visitors', 'gate_passes', 'certificates', 'admissions',
+    'students', 'staff', 'academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary', 'attendance', 'biometric_devices', 'visitors', 'gate_passes', 'certificates', 'admissions',
     'exams', 'marks', 'notices', 'messages', 'lms_resources', 'quiz_attempts', 'inventory', 'leaves',
   ],
   accountant: ['students', 'staff', 'fees', 'expenses', 'notices', 'academic_events', 'payroll', 'inventory'],
-  hr_manager: ['staff', 'attendance', 'visitors', 'payroll', 'leaves', 'notices', 'academic_events'],
+  hr_manager: ['staff', 'attendance', 'biometric_devices', 'visitors', 'payroll', 'leaves', 'notices', 'academic_events'],
   librarian: ['students', 'library_books', 'book_transactions', 'inventory', 'notices', 'academic_events'],
   transport_manager: ['students', 'transport', 'notices', 'academic_events'],
   student: [...SHARED_READ_COLLECTIONS, 'certificates', 'admissions'],
@@ -340,7 +342,7 @@ const MODULE_COLLECTION_MAP: Record<ModuleKey, string[]> = {
   campuses: ['students', 'staff', 'attendance', 'fees', 'admissions', 'notices', 'academic_events'],
   students: ['students', 'section_teachers', 'student_diary'],
   staff: ['staff', 'payroll', 'leaves', 'substitutions'],
-  attendance: ['students', 'staff', 'attendance', 'visitors', 'gate_passes'],
+  attendance: ['students', 'staff', 'attendance', 'biometric_devices', 'visitors', 'gate_passes'],
   academics: ['academics', 'routines', 'academic_events', 'section_teachers', 'substitutions', 'student_diary', 'staff', 'students'],
   exams: ['students', 'exams', 'marks', 'academics'],
   cards: ['students', 'staff', 'exams', 'academics'],
@@ -997,6 +999,7 @@ export const SchoolProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     bindCollection<SubstituteAssignment>('substitutions', 'substitutions');
     bindCollection<StudentDiaryEntry>('student_diary', 'studentDiary');
     bindCollection<AttendanceRecord>('attendance', 'attendance');
+    bindCollection<BiometricDevice>('biometric_devices', 'biometricDevices');
     bindCollection<VisitorLog>('visitors', 'visitors');
     bindCollection<GatePass>('gate_passes', 'gatePasses');
     bindCollection<IssuedCertificate>('certificates', 'certificates');
