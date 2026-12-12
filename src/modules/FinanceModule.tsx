@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AutoBillingWaiverPanel } from '../components/AutoBillingWaiverPanel';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { MobilePaymentVerifyPanel } from '../components/MobilePaymentVerifyPanel';
 import { useSchool } from '../context/SchoolContext';
 import {
@@ -1324,14 +1325,11 @@ export const FinanceModule: React.FC = () => {
             <div className="print-surface rounded-xl border border-slate-300 p-5 bg-white text-slate-900 text-xs space-y-4">
               <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
                 <div className="flex items-start gap-3">
-                  {data.school?.branding?.logoDataUrl && (
-                    <img
-                      src={data.school.branding.logoDataUrl}
-                      alt="School logo"
-                      referrerPolicy="no-referrer"
-                      className="w-11 h-11 object-contain shrink-0"
-                    />
-                  )}
+                  <InstitutionLogo
+                    src={data.school?.branding?.logoDataUrl}
+                    alt="School logo"
+                    size="md"
+                  />
                   <div>
                     <h4 className="font-bold text-base text-slate-950">
                       {data.school?.nameBn || "Dreamer's School & College"}

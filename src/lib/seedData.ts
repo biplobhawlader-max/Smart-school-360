@@ -3,6 +3,7 @@ import { db, DEFAULT_SCHOOL_ID, handleFirestoreError, OperationType } from './fi
 import { DEFAULT_NCTB_GRADING, getTodayISO } from './utils';
 
 export const ASSETS = {
+  institutionLogo: '/assets/aistudio/Gemini_Generated_Image_wkgr1fwkgr1fwkgr_dd23fcc3.jfif',
   campusHero: '/src/assets/images/school_campus_hero_1795196615572.jpg',
   principalAvatar: '/src/assets/images/avatar_principal_1795196615125.jpg',
   teacherAvatar: '/src/assets/images/avatar_teacher_1795196614456.jpg',
@@ -66,6 +67,10 @@ export async function seedInitialSchoolData(uid: string, userEmail: string, user
         email: 'info@dreamersschool.edu.bd',
         academicYear: '2026',
         gradingScale: DEFAULT_NCTB_GRADING,
+        branding: {
+          logoDataUrl: ASSETS.institutionLogo,
+          establishedYear: '2026',
+        },
         integrations: {
           bkashStatus: 'sandbox_ready',
           nagadStatus: 'sandbox_ready',

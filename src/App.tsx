@@ -41,6 +41,7 @@ import {
 import { CampusSwitcher } from './components/CampusSwitcher';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { InstitutionLogo } from './components/InstitutionLogo';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { PublicSchoolPortal } from './components/PublicSchoolPortal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -413,9 +414,7 @@ const WorkspaceShell: React.FC = () => {
       <div className="relative min-h-screen flex flex-col items-center justify-center p-6">
         <AmbientGlassBackdrop />
         <div className="glass-panel rounded-3xl px-10 py-8 flex flex-col items-center text-center">
-          <div className="w-14 h-14 rounded-2xl icon-3d-orange flex items-center justify-center mb-4">
-            <GraduationCap className="w-7 h-7" />
-          </div>
+          <InstitutionLogo size="lg" className="mb-4" />
           <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">Smart School 360</h1>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
             {seeding ? t(language, 'seedingData') : t(language, 'loadingData')}
@@ -568,18 +567,11 @@ const WorkspaceShell: React.FC = () => {
           onClick={() => handleNavigate('dashboard')}
           className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
         >
-          {data.school?.branding?.logoDataUrl ? (
-            <img
-              src={data.school.branding.logoDataUrl}
-              alt={schoolDisplayName}
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-xl object-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-0.5 shrink-0"
-            />
-          ) : (
-            <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-          )}
+          <InstitutionLogo
+            src={data.school?.branding?.logoDataUrl}
+            alt={schoolDisplayName}
+            size="sm"
+          />
           {!sidebarCollapsed && (
             <div className="min-w-0">
               <div className="font-display text-sm font-bold text-slate-900 dark:text-white tracking-tight truncate">
@@ -855,7 +847,12 @@ const WorkspaceShell: React.FC = () => {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 min-w-0">
-              <Building2 className="w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0 hidden sm:block" />
+              <InstitutionLogo
+                src={data.school?.branding?.logoDataUrl}
+                alt={schoolDisplayName}
+                size="xs"
+                className="hidden sm:flex"
+              />
               <span className="text-xs font-medium text-slate-600 dark:text-slate-400 hidden sm:inline truncate max-w-[210px]">
                 {schoolDisplayName}
                 {data.school?.campusCode ? ` (${data.school.campusCode})` : ''}

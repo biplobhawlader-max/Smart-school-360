@@ -60,6 +60,7 @@ import {
   PublicPortalSnapshot,
   PublicVerificationDoc,
 } from '../types';
+import { InstitutionLogo } from './InstitutionLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PublicHeroSlider } from './PublicHeroSlider';
 import { TvBroadcastClock } from './TvBroadcastClock';
@@ -794,9 +795,11 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
         {/* Top Broadcast Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-white/10">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl icon-3d-orange flex items-center justify-center shrink-0">
-              <GraduationCap className="w-6 h-6 text-white" />
-            </div>
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt={schoolDisplayName}
+              size="md"
+            />
             <div>
               <h1 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-white">
                 {schoolDisplayName}
@@ -1213,9 +1216,14 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
           <button
             type="button"
             onClick={() => handleNavClick('home')}
-            className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0 cursor-pointer truncate max-w-[230px] sm:max-w-[300px]"
+            className="inline-flex items-center gap-2.5 font-display text-base sm:text-lg font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0 cursor-pointer max-w-[260px] sm:max-w-[330px]"
           >
-            {schoolDisplayName}
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt={schoolDisplayName}
+              size="sm"
+            />
+            <span className="truncate">{schoolDisplayName}</span>
           </button>
 
           {/* Zone 2: 5 concise single-line text links */}
@@ -2531,9 +2539,11 @@ export const PublicSchoolPortal: React.FC<PublicSchoolPortalProps> = ({
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl icon-3d-orange flex items-center justify-center shrink-0">
-                  <GraduationCap className="w-5 h-5 text-white" />
-                </div>
+                <InstitutionLogo
+                  src={data.school?.branding?.logoDataUrl}
+                  alt={schoolDisplayName}
+                  size="sm"
+                />
                 <div>
                   <h2
                     id="portal-signin-heading"

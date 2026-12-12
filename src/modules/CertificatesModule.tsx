@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { BoardMarksheetStudio } from '../components/BoardMarksheetStudio';
 import { DocumentVerificationPortal } from '../components/DocumentVerificationPortal';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { useSchool } from '../context/SchoolContext';
 import { CLASS_BN, CLASSES_LIST, formatBDDate, getTodayISO } from '../lib/utils';
 import { IssuedCertificate } from '../types';
@@ -668,14 +669,12 @@ export const CertificatesModule: React.FC<CertificatesModuleProps> = ({ initialV
 
                     {/* Header */}
                     <div className="text-center border-b-2 border-amber-700/60 pb-5">
-                      {data.school?.branding?.logoDataUrl && (
-                        <img
-                          src={data.school.branding.logoDataUrl}
-                          alt="School emblem"
-                          referrerPolicy="no-referrer"
-                          className="w-16 h-16 mx-auto mb-2 object-contain"
-                        />
-                      )}
+                      <InstitutionLogo
+                        src={data.school?.branding?.logoDataUrl}
+                        alt="School emblem"
+                        size="xl"
+                        className="mx-auto mb-2"
+                      />
                       <p className="text-[11px] font-semibold tracking-widest uppercase text-amber-800">
                         {previewCert.languageMode === 'bn'
                           ? 'গণপ্রজাতন্ত্রী বাংলাদেশ সরকার অনুমোদিত শিক্ষাপ্রতিষ্ঠান'

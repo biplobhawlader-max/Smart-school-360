@@ -14,6 +14,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { SchoolTvDisplayMode } from '../components/SchoolTvDisplayMode';
 import { UserPhotoUploader } from '../components/UserPhotoUploader';
 import { useSchool } from '../context/SchoolContext';
@@ -1389,11 +1390,18 @@ export const AdmissionsModule: React.FC<AdmissionsModuleProps> = ({
           {printMeritView && (
             <div className="bg-white text-slate-900 p-8 rounded-2xl border border-slate-300 space-y-6">
               <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
-                <div>
-                  <h2 className="text-xl font-bold">{schoolName}</h2>
-                  <p className="text-xs text-slate-600">
-                    {eiinDisplay} · {data.school?.address || ''}
-                  </p>
+                <div className="flex items-center gap-3">
+                  <InstitutionLogo
+                    src={data.school?.branding?.logoDataUrl}
+                    alt={schoolName}
+                    size="lg"
+                  />
+                  <div>
+                    <h2 className="text-xl font-bold">{schoolName}</h2>
+                    <p className="text-xs text-slate-600">
+                      {eiinDisplay} · {data.school?.address || ''}
+                    </p>
+                  </div>
                 </div>
                 <div className="text-right text-xs">
                   <p className="font-bold">
@@ -1503,16 +1511,23 @@ export const AdmissionsModule: React.FC<AdmissionsModuleProps> = ({
             {/* Official Printable Card */}
             <div className="border-2 border-slate-900 rounded-xl p-6 space-y-5">
               <div className="flex items-start justify-between gap-4 border-b border-slate-300 pb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-950">{schoolName}</h2>
-                  <p className="text-xs text-slate-600">
-                    {eiinDisplay} · {data.school?.address || ''}
-                  </p>
-                  <p className="mt-1.5 text-xs font-bold uppercase tracking-wider text-orange-700">
-                    {language === 'bn'
-                      ? `ভর্তি পরীক্ষার প্রবেশপত্র ও ট্র্যাকিং স্লিপ (${toBnDigits(slipApp.academicYear)})`
-                      : `Admission Admit Card & Tracking Slip (${slipApp.academicYear})`}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <InstitutionLogo
+                    src={data.school?.branding?.logoDataUrl}
+                    alt={schoolName}
+                    size="lg"
+                  />
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-950">{schoolName}</h2>
+                    <p className="text-xs text-slate-600">
+                      {eiinDisplay} · {data.school?.address || ''}
+                    </p>
+                    <p className="mt-1.5 text-xs font-bold uppercase tracking-wider text-orange-700">
+                      {language === 'bn'
+                        ? `ভর্তি পরীক্ষার প্রবেশপত্র ও ট্র্যাকিং স্লিপ (${toBnDigits(slipApp.academicYear)})`
+                        : `Admission Admit Card & Tracking Slip (${slipApp.academicYear})`}
+                    </p>
+                  </div>
                 </div>
                 <img
                   src={slipApp.photoUrl || ASSETS.studentAvatar}

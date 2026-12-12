@@ -3,6 +3,7 @@ import { Activity, Download, FileBarChart2, FileSpreadsheet, Landmark, Printer }
 import { useSchool } from '../context/SchoolContext';
 import { PredictiveAnalyticsPanel } from '../components/PredictiveAnalyticsPanel';
 import { BanbeisComplianceSheet } from '../components/BanbeisComplianceSheet';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import {
   CLASS_BN,
   CLASSES_LIST,
@@ -318,13 +319,11 @@ export const ReportGeneratorModule: React.FC = () => {
       <div className="print-surface glass-panel rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            {data.school?.branding?.logoDataUrl && (
-              <img
-                src={data.school.branding.logoDataUrl}
-                alt={data.school.nameEn || 'School logo'}
-                className="w-11 h-11 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white p-1 shrink-0"
-              />
-            )}
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt={data.school?.nameEn || 'School logo'}
+              size="md"
+            />
             <div>
               <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
                 {data.school?.nameBn || "Dreamer's School & College"} · {data.school?.eiin || 'EIIN-161971'}

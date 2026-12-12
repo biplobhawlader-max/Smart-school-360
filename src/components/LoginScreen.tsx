@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
 import { ASSETS } from '../lib/seedData';
+import { InstitutionLogo } from './InstitutionLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const LoginScreen: React.FC = () => {
@@ -93,9 +94,7 @@ export const LoginScreen: React.FC = () => {
       {/* Clean top bar */}
       <header className="w-full max-w-7xl mx-auto flex items-center justify-between gap-6 px-6 py-5">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
-          <div className="w-9 h-9 rounded-xl icon-3d-orange flex items-center justify-center">
-            <GraduationCap className="w-5 h-5" />
-          </div>
+          <InstitutionLogo size="sm" />
           <span className="font-display text-lg font-bold tracking-tight">Dreamer&apos;s School &amp; College</span>
         </div>
 
@@ -260,18 +259,21 @@ export const LoginScreen: React.FC = () => {
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent flex flex-col justify-end p-4 sm:p-5">
-                <div className="rounded-2xl bg-slate-950/15 backdrop-blur-xs border border-white/15 p-4">
-                  <p className="text-xs font-medium text-orange-200">
-                    EIIN-161971
-                  </p>
-                  <h3 className="mt-1 font-display text-xl font-bold text-white">
-                    Dreamer&apos;s School &amp; College
-                  </h3>
-                  <p className="mt-1 text-xs text-slate-200">
-                    {language === 'bn'
-                      ? 'মাল্টি-টেন্যান্ট স্কুল আর্কিটেকচার · রিয়েল-টাইম ক্লাউড সিঙ্ক'
-                      : 'Multi-tenant school architecture · Real-time cloud synchronization'}
-                  </p>
+                <div className="rounded-2xl bg-slate-950/15 backdrop-blur-xs border border-white/15 p-4 flex items-center gap-3.5">
+                  <InstitutionLogo size="lg" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-orange-200">
+                      EIIN-161971 · ESTD 2026
+                    </p>
+                    <h3 className="mt-0.5 font-display text-xl font-bold text-white truncate">
+                      Dreamer&apos;s School &amp; College
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-200">
+                      {language === 'bn'
+                        ? 'মাল্টি-টেন্যান্ট স্কুল আর্কিটেকচার · রিয়েল-টাইম ক্লাউড সিঙ্ক'
+                        : 'Multi-tenant school architecture · Real-time cloud synchronization'}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>

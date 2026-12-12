@@ -24,6 +24,7 @@ import { sortEventsForTv, TvDisplayEvent } from '../lib/academicCalendar';
 import { DEFAULT_SCHOOL_EIIN, DEFAULT_SCHOOL_NAME_BN, DEFAULT_SCHOOL_NAME_EN } from '../lib/firebase';
 import { ASSETS } from '../lib/seedData';
 import { CLASS_BN, formatBDDate, formatNumber, getTodayISO, toBnDigits } from '../lib/utils';
+import { InstitutionLogo } from './InstitutionLogo';
 import { TvBirthdayWishPanel } from './TvBirthdayWishPanel';
 import { TvBroadcastClock } from './TvBroadcastClock';
 import { TvEventShowcaseSlide, TvNextEventMiniCard } from './TvEventShowcaseSlide';
@@ -394,9 +395,11 @@ export const SchoolTvDisplayMode: React.FC<SchoolTvDisplayModeProps> = ({
           className={`px-6 py-4 border-b ${dividerColor} flex flex-wrap items-center justify-between gap-4 shrink-0`}
         >
           <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-6 h-6" />
-            </div>
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt={schoolName}
+              size="md"
+            />
             <div className="min-w-0">
               <h2 className={`font-display text-lg lg:text-2xl font-bold tracking-tight truncate ${strongText}`}>
                 {schoolName}

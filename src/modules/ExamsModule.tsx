@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ExamAnalyticsDashboard } from '../components/ExamAnalyticsDashboard';
 import { ExamResultSetupPanel } from '../components/ExamResultSetupPanel';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { useSchool } from '../context/SchoolContext';
 import {
   evaluateSubjectResult,
@@ -1050,14 +1051,12 @@ export const ExamsModule: React.FC = () => {
             </div>
             <div className="print-surface rounded-xl border border-slate-300 bg-white text-slate-900 p-6 space-y-5">
               <div className="text-center border-b border-slate-200 pb-4">
-                {data.school?.branding?.logoDataUrl && (
-                  <img
-                    src={data.school.branding.logoDataUrl}
-                    alt="School emblem"
-                    referrerPolicy="no-referrer"
-                    className="w-14 h-14 mx-auto mb-2 object-contain"
-                  />
-                )}
+                <InstitutionLogo
+                  src={data.school?.branding?.logoDataUrl}
+                  alt="School emblem"
+                  size="lg"
+                  className="mx-auto mb-2"
+                />
                 <h2 className="font-display text-xl font-bold text-blue-900">{data.school?.nameBn || "Dreamer's School & College"}</h2>
                 <p className="text-xs text-slate-600">
                   {data.school?.nameEn || "Dreamer's School & College"} · {data.school?.eiin}

@@ -19,6 +19,7 @@ import {
   formatBDDate,
 } from '../lib/utils';
 import { MarkRecord, Student } from '../types';
+import { InstitutionLogo } from './InstitutionLogo';
 
 interface ComputedStudentResult {
   student: Student;
@@ -529,23 +530,30 @@ export const BoardMarksheetStudio: React.FC = () => {
                 <div className="border border-slate-400 p-5 sm:p-6 space-y-5 relative">
                   {/* Top Header + Board Grading Table */}
                   <div className="flex flex-col md:flex-row items-start justify-between gap-4 border-b-2 border-slate-800 pb-4">
-                    <div className="flex-1 text-center md:text-left">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-orange-700">
-                        {language === 'bn' ? boardNameBn : boardNameEn}
-                      </p>
-                      <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 mt-0.5">
-                        {schoolNameBn}
-                      </h2>
-                      <p className="text-xs font-semibold text-slate-700">{schoolNameEn}</p>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        {eiinLabel} · {data.school?.address || 'Dhaka, Bangladesh'}
-                      </p>
-                      <div className="mt-3 inline-block border-2 border-slate-900 px-4 py-1 rounded-md">
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-slate-950">
-                          {language === 'bn'
-                            ? `একাডেমিক ট্রান্সক্রিপ্ট / নম্বরপত্র — ${activeExam?.title || 'বার্ষিক পরীক্ষা'}`
-                            : `ACADEMIC TRANSCRIPT — ${activeExam?.title || 'ANNUAL EXAMINATION'}`}
-                        </span>
+                    <div className="flex-1 flex flex-col md:flex-row items-center md:items-start gap-4 text-center md:text-left">
+                      <InstitutionLogo
+                        src={data.school?.branding?.logoDataUrl}
+                        alt={schoolNameEn}
+                        size="xl"
+                      />
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-widest text-orange-700">
+                          {language === 'bn' ? boardNameBn : boardNameEn}
+                        </p>
+                        <h2 className="font-display text-xl sm:text-2xl font-extrabold text-slate-950 mt-0.5">
+                          {schoolNameBn}
+                        </h2>
+                        <p className="text-xs font-semibold text-slate-700">{schoolNameEn}</p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          {eiinLabel} · {data.school?.address || 'Dhaka, Bangladesh'}
+                        </p>
+                        <div className="mt-3 inline-block border-2 border-slate-900 px-4 py-1 rounded-md">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-950">
+                            {language === 'bn'
+                              ? `একাডেমিক ট্রান্সক্রিপ্ট / নম্বরপত্র — ${activeExam?.title || 'বার্ষিক পরীক্ষা'}`
+                              : `ACADEMIC TRANSCRIPT — ${activeExam?.title || 'ANNUAL EXAMINATION'}`}
+                          </span>
+                        </div>
                       </div>
                     </div>
 
@@ -815,6 +823,12 @@ export const BoardMarksheetStudio: React.FC = () => {
       {viewMode === 'tabulation' && (
         <div className="print-surface bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-4 overflow-hidden">
           <div className="text-center border-b border-slate-200 dark:border-slate-800 pb-3">
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt={schoolNameEn}
+              size="md"
+              className="mx-auto mb-2"
+            />
             <h2 className="font-display text-lg font-bold">{schoolNameBn} ({schoolNameEn})</h2>
             <p className="text-xs text-slate-500">
               {eiinLabel} · {language === 'bn' ? 'মাস্টার ট্যাবুলেশন শিট ও মেধাতালিকা' : 'Master Tabulation Sheet & Merit List'} —{' '}

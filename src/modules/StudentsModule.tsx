@@ -22,6 +22,7 @@ import {
   getTodayISO,
   SECTIONS_LIST,
 } from '../lib/utils';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { UserPhotoUploader } from '../components/UserPhotoUploader';
 import { Student } from '../types';
 
@@ -538,10 +539,17 @@ export const StudentsModule: React.FC = () => {
             </div>
 
             <div className="print-surface rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white text-slate-900">
-              <div className="bg-gradient-to-r from-blue-800 to-indigo-800 px-5 py-4 text-white">
-                <p className="text-[11px] opacity-90">{data.school?.eiin || 'EIIN-161971'} · Academic Year {data.school?.academicYear || '2026'}</p>
-                <h4 className="font-display text-base font-bold mt-0.5">{data.school?.nameBn || "Dreamer's School & College"}</h4>
-                <p className="text-xs opacity-90">{data.school?.nameEn || "Dreamer's School & College"}</p>
+              <div className="bg-gradient-to-r from-blue-800 to-indigo-800 px-5 py-4 text-white flex items-center gap-3">
+                <InstitutionLogo
+                  src={data.school?.branding?.logoDataUrl}
+                  alt={data.school?.nameEn || "Dreamer's School & College"}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] opacity-90">{data.school?.eiin || 'EIIN-161971'} · Academic Year {data.school?.academicYear || '2026'}</p>
+                  <h4 className="font-display text-base font-bold mt-0.5 truncate">{data.school?.nameBn || "Dreamer's School & College"}</h4>
+                  <p className="text-xs opacity-90 truncate">{data.school?.nameEn || "Dreamer's School & College"}</p>
+                </div>
               </div>
               <div className="p-5 flex items-center gap-4">
                 <img

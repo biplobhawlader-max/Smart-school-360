@@ -17,6 +17,7 @@ import {
   formatNumber,
   getTodayISO,
 } from '../lib/utils';
+import { InstitutionLogo } from './InstitutionLogo';
 
 export const BanbeisComplianceSheet: React.FC = () => {
   const { data, language, logAudit, pushToast } = useSchool();
@@ -295,18 +296,11 @@ export const BanbeisComplianceSheet: React.FC = () => {
         {/* Official Institutional Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-4">
-            {data.school?.branding?.logoDataUrl ? (
-              <img
-                src={data.school.branding.logoDataUrl}
-                alt="School crest"
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 object-contain shrink-0"
-              />
-            ) : (
-              <div className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 shrink-0">
-                <Building2 className="w-7 h-7" />
-              </div>
-            )}
+            <InstitutionLogo
+              src={data.school?.branding?.logoDataUrl}
+              alt="School crest"
+              size="xl"
+            />
             <div>
               <p className="text-[11px] font-semibold text-orange-700 dark:text-orange-400">
                 {language === 'bn'

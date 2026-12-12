@@ -10,6 +10,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { UserPhotoUploader } from '../components/UserPhotoUploader';
 import { useSchool } from '../context/SchoolContext';
 import { ASSETS } from '../lib/seedData';
@@ -619,9 +620,16 @@ export const StaffHrModule: React.FC = () => {
               <button type="button" onClick={() => setPayslip(null)}><X className="w-5 h-5 text-slate-400" /></button>
             </div>
             <div className="print-surface rounded-xl border border-slate-200 p-5 bg-white text-slate-900 text-sm space-y-3">
-              <div className="border-b border-slate-200 pb-3">
-                <h4 className="font-bold text-base">{data.school?.nameBn || "Dreamer's School & College"}</h4>
-                <p className="text-xs text-slate-500">Salary Payslip · {payslip.month}</p>
+              <div className="border-b border-slate-200 pb-3 flex items-center gap-3">
+                <InstitutionLogo
+                  src={data.school?.branding?.logoDataUrl}
+                  alt={data.school?.nameEn || "Dreamer's School & College"}
+                  size="sm"
+                />
+                <div>
+                  <h4 className="font-bold text-base">{data.school?.nameBn || "Dreamer's School & College"}</h4>
+                  <p className="text-xs text-slate-500">Salary Payslip · {payslip.month}</p>
+                </div>
               </div>
               <div className="text-xs space-y-1">
                 <p><strong>Employee:</strong> {payslip.staffName}</p>

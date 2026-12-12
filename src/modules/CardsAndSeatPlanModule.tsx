@@ -18,6 +18,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { useSchool } from '../context/SchoolContext';
 import { ASSETS } from '../lib/seedData';
 import {
@@ -815,6 +816,7 @@ export const CardsAndSeatPlanModule: React.FC = () => {
                       schoolPhone={schoolPhone}
                       academicYear={academicYear}
                       validUntil={validUntil}
+                      logoDataUrl={data.school?.branding?.logoDataUrl}
                       theme={theme}
                       layout={cardLayout}
                       selected={selectedIdKeys.includes(st.id)}
@@ -861,6 +863,7 @@ export const CardsAndSeatPlanModule: React.FC = () => {
                     schoolEiin={schoolEiin}
                     academicYear={academicYear}
                     validUntil={validUntil}
+                    logoDataUrl={data.school?.branding?.logoDataUrl}
                     theme={theme}
                     layout={cardLayout}
                     selected={selectedIdKeys.includes(emp.id)}
@@ -1138,12 +1141,19 @@ export const CardsAndSeatPlanModule: React.FC = () => {
                   >
                     {/* Top Official Masthead */}
                     <div className="bg-gradient-to-r from-orange-700 via-orange-600 to-amber-600 text-white px-5 py-3.5 flex items-center justify-between gap-4">
-                      <div>
-                        <p className="text-[11px] opacity-90 font-mono">
-                          {schoolEiin} · {language === 'bn' ? `শিক্ষাবর্ষ ${toBnDigits(academicYear)}` : `Session ${academicYear}`}
-                        </p>
-                        <h3 className="font-display text-lg font-bold leading-tight">{schoolNameBn}</h3>
-                        <p className="text-xs opacity-95">{schoolNameEn} · {schoolAddress}</p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <InstitutionLogo
+                          src={data.school?.branding?.logoDataUrl}
+                          alt={schoolNameEn}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[11px] opacity-90 font-mono truncate">
+                            {schoolEiin} · {language === 'bn' ? `শিক্ষাবর্ষ ${toBnDigits(academicYear)}` : `Session ${academicYear}`}
+                          </p>
+                          <h3 className="font-display text-lg font-bold leading-tight truncate">{schoolNameBn}</h3>
+                          <p className="text-xs opacity-95 truncate">{schoolNameEn} · {schoolAddress}</p>
+                        </div>
                       </div>
                       <div className="text-right shrink-0">
                         <div className="inline-block rounded-lg border border-white/60 bg-white/15 px-3 py-1">
@@ -1766,6 +1776,12 @@ export const CardsAndSeatPlanModule: React.FC = () => {
           {seatViewMode === 'summary' && (
             <div className="print-surface rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
               <div className="text-center border-b border-slate-200 dark:border-slate-800 pb-4">
+                <InstitutionLogo
+                  src={data.school?.branding?.logoDataUrl}
+                  alt={schoolNameEn}
+                  size="md"
+                  className="mx-auto mb-2"
+                />
                 <h3 className="font-display text-xl font-bold text-slate-950 dark:text-white">{schoolNameBn}</h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400">{schoolNameEn} · {schoolEiin}</p>
                 <p className="mt-2 text-sm font-bold text-orange-700 dark:text-orange-400">
@@ -1869,6 +1885,7 @@ const StudentIdCardItem: React.FC<{
   schoolPhone: string;
   academicYear: string;
   validUntil: string;
+  logoDataUrl?: string;
   theme: (typeof CARD_THEME_STYLES)[CardTheme];
   layout: 'portrait' | 'landscape';
   selected: boolean;
@@ -1881,6 +1898,7 @@ const StudentIdCardItem: React.FC<{
   schoolEiin,
   academicYear,
   validUntil,
+  logoDataUrl,
   theme,
   layout,
   selected,
@@ -1896,9 +1914,12 @@ const StudentIdCardItem: React.FC<{
         }`}
       >
         <div className={`${theme.header} px-4 py-2.5 flex items-center justify-between gap-2`}>
-          <div className="min-w-0">
-            <h4 className="font-display text-sm font-bold truncate">{schoolNameBn}</h4>
-            <p className="text-[10px] opacity-90 truncate">{schoolNameEn} · {schoolEiin}</p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <InstitutionLogo src={logoDataUrl} alt={schoolNameEn} size="sm" />
+            <div className="min-w-0">
+              <h4 className="font-display text-sm font-bold truncate">{schoolNameBn}</h4>
+              <p className="text-[10px] opacity-90 truncate">{schoolNameEn} · {schoolEiin}</p>
+            </div>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-wider border border-white/50 rounded px-2 py-0.5 shrink-0">
             STUDENT ID
@@ -1940,10 +1961,13 @@ const StudentIdCardItem: React.FC<{
         selected ? 'border-orange-500 ring-2 ring-orange-400/40' : theme.border
       }`}
     >
-      <div className={`${theme.header} px-4 py-3 text-center`}>
-        <p className="text-[10px] opacity-90 font-mono">{schoolEiin} · Session {academicYear}</p>
-        <h4 className="font-display text-sm font-bold leading-snug mt-0.5">{schoolNameBn}</h4>
-        <p className="text-[10px] opacity-90 truncate">{schoolNameEn}</p>
+      <div className={`${theme.header} px-4 py-3 flex items-center gap-2.5 text-left`}>
+        <InstitutionLogo src={logoDataUrl} alt={schoolNameEn} size="sm" />
+        <div className="min-w-0">
+          <p className="text-[10px] opacity-90 font-mono truncate">{schoolEiin} · Session {academicYear}</p>
+          <h4 className="font-display text-sm font-bold leading-snug mt-0.5 truncate">{schoolNameBn}</h4>
+          <p className="text-[10px] opacity-90 truncate">{schoolNameEn}</p>
+        </div>
       </div>
 
       <div className="p-4 flex-1 flex flex-col items-center text-center">
@@ -2002,6 +2026,7 @@ const StaffIdCardItem: React.FC<{
   schoolEiin: string;
   academicYear: string;
   validUntil: string;
+  logoDataUrl?: string;
   theme: (typeof CARD_THEME_STYLES)[CardTheme];
   layout: 'portrait' | 'landscape';
   selected: boolean;
@@ -2014,6 +2039,7 @@ const StaffIdCardItem: React.FC<{
   schoolEiin,
   academicYear,
   validUntil,
+  logoDataUrl,
   theme,
   layout,
   selected,
@@ -2029,9 +2055,12 @@ const StaffIdCardItem: React.FC<{
         }`}
       >
         <div className={`${theme.header} px-4 py-2.5 flex items-center justify-between gap-2`}>
-          <div className="min-w-0">
-            <h4 className="font-display text-sm font-bold truncate">{schoolNameBn}</h4>
-            <p className="text-[10px] opacity-90 truncate">{schoolNameEn} · {schoolEiin}</p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <InstitutionLogo src={logoDataUrl} alt={schoolNameEn} size="sm" />
+            <div className="min-w-0">
+              <h4 className="font-display text-sm font-bold truncate">{schoolNameBn}</h4>
+              <p className="text-[10px] opacity-90 truncate">{schoolNameEn} · {schoolEiin}</p>
+            </div>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-wider border border-white/50 rounded px-2 py-0.5 shrink-0">
             STAFF ID
@@ -2069,10 +2098,13 @@ const StaffIdCardItem: React.FC<{
         selected ? 'border-orange-500 ring-2 ring-orange-400/40' : theme.border
       }`}
     >
-      <div className={`${theme.header} px-4 py-3 text-center`}>
-        <p className="text-[10px] opacity-90 font-mono">{schoolEiin} · {academicYear}</p>
-        <h4 className="font-display text-sm font-bold leading-snug mt-0.5">{schoolNameBn}</h4>
-        <p className="text-[10px] opacity-90 truncate">{schoolNameEn}</p>
+      <div className={`${theme.header} px-4 py-3 flex items-center gap-2.5 text-left`}>
+        <InstitutionLogo src={logoDataUrl} alt={schoolNameEn} size="sm" />
+        <div className="min-w-0">
+          <p className="text-[10px] opacity-90 font-mono truncate">{schoolEiin} · {academicYear}</p>
+          <h4 className="font-display text-sm font-bold leading-snug mt-0.5 truncate">{schoolNameBn}</h4>
+          <p className="text-[10px] opacity-90 truncate">{schoolNameEn}</p>
+        </div>
       </div>
 
       <div className="p-4 flex-1 flex flex-col items-center text-center">
